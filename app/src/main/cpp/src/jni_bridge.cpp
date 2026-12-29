@@ -225,7 +225,7 @@ Java_com_deskbox_app_NativeBridge_nativeUpdateTelemetry(
     jstring gpuRenderer, jstring recommendedGpu,
     jstring deviceModel, jstring androidVersion, jstring abi) {
     auto& state = deskbox::GetAppState();
-    std::lock_guard<std::mutex> lock(state.mtx);
+    std::lock_guard<std::recursive_mutex> lock(state.mtx);
     state.telemetry.ramUsedMb = ramUsedMb;
     state.telemetry.ramTotalMb = ramTotalMb;
     state.telemetry.storageUsedGb = storageUsedGb;
@@ -242,7 +242,7 @@ JNIEXPORT void JNICALL
 Java_com_deskbox_app_NativeBridge_nativeUpdateCoreStatus(
     JNIEnv*, jobject, jboolean hasProot, jboolean hasBox64, jboolean hasX11, jboolean hasAudio) {
     auto& state = deskbox::GetAppState();
-    std::lock_guard<std::mutex> lock(state.mtx);
+    std::lock_guard<std::recursive_mutex> lock(state.mtx);
     state.core.hasProot = hasProot;
     state.core.hasBox64 = hasBox64;
     state.core.hasX11 = hasX11;
@@ -252,8 +252,25 @@ Java_com_deskbox_app_NativeBridge_nativeUpdateCoreStatus(
 JNIEXPORT void JNICALL
 Java_com_deskbox_app_NativeBridge_nativeUpdateStoragePermission(JNIEnv*, jobject, jboolean granted) {
     auto& state = deskbox::GetAppState();
-    std::lock_guard<std::mutex> lock(state.mtx);
+    std::lock_guard<std::recursive_mutex> lock(state.mtx);
     state.storageGranted = granted;
+}
+
+JNIEXPORT void JNICALL
+Java_com_deskbox_app_NativeBridge_nativeUpdateSafeInsets(
+    JNIEnv*, jobject, jfloat top, jfloat bottom, jfloat left, jfloat right) {
+    auto& state = deskbox::GetAppState();
+    std::lock_guard<std::recursive_mutex> lock(state.mtx);
+    state.safeTop = top;
+    state.safeBottom = bottom;
+    state.safeLeft = left;
+    state.safeRight = right;
+}
+
+JNIEXPORT void JNICALL
+Java_com_deskbox_app_NativeBridge_nativeReportError(
+    JNIEnv* env, jobject, jstring title, jstring detail) {
+    deskbox::GetAppState().SetError(JStr(env, title), JStr(env, detail));
 }
 
 JNIEXPORT void JNICALL
@@ -280,7 +297,7 @@ Java_com_deskbox_app_NativeBridge_nativeUpdatePackagesJson(JNIEnv* env, jobject,
         if (!p.id.empty()) parsed.push_back(std::move(p));
     }
     auto& state = deskbox::GetAppState();
-    std::lock_guard<std::mutex> lock(state.mtx);
+    std::lock_guard<std::recursive_mutex> lock(state.mtx);
     state.packages = std::move(parsed);
 
     // Auto-skip splash once a desktop pack is installed so user lands cleanly on Dashboard
@@ -309,7 +326,7 @@ Java_com_deskbox_app_NativeBridge_nativeUpdateExeAppsJson(JNIEnv* env, jobject, 
         if (!e.id.empty()) parsed.push_back(std::move(e));
     }
     auto& state = deskbox::GetAppState();
-    std::lock_guard<std::mutex> lock(state.mtx);
+    std::lock_guard<std::recursive_mutex> lock(state.mtx);
     state.exeApps = std::move(parsed);
 }
 
@@ -322,7 +339,7 @@ JNIEXPORT void JNICALL
 Java_com_deskbox_app_NativeBridge_nativeSetSessionState(
     JNIEnv* env, jobject, jboolean running, jstring sessionName) {
     auto& state = deskbox::GetAppState();
-    std::lock_guard<std::mutex> lock(state.mtx);
+    std::lock_guard<std::recursive_mutex> lock(state.mtx);
     state.sessionRunning = running;
     state.sessionName = JStr(env, sessionName);
 }

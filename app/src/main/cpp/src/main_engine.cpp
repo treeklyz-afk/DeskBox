@@ -8,6 +8,7 @@
 
 #include <GLES3/gl3.h>
 #include <chrono>
+#include <exception>
 
 namespace deskbox {
 
@@ -47,7 +48,6 @@ void EngineInit(float density) {
     if (baseScale < 0.85f) baseScale = 0.85f;
     if (baseScale > 1.80f) baseScale = 1.80f;
 
-    // Reset VNC GL texture because EGL context may have been recreated after pause/rotate/dialog
     g_vnc.ResetGlResources();
 
     if (g_state.initialized) {
@@ -87,7 +87,7 @@ void EngineResize(int width, int height, float density) {
         ? (static_cast<float>(height) / 560.0f)
         : (static_cast<float>(width) / 410.0f);
     if (refScale < 0.85f) refScale = 0.85f;
-    if (refScale > 2.40f) refScale = 2.40f;
+    if (refScale > 2.20f) refScale = 2.20f;
     g_state.uiScale = refScale;
 
     if (g_state.initialized) {
@@ -100,6 +100,43 @@ void EngineResize(int width, int height, float density) {
         theme::ApplyDeskBoxTheme(g_state.uiScale);
     }
     glViewport(0, 0, width, height);
+}
+
+static void RenderErrorOverlay(AppState& state, float rx, float ry, float rw, float rh) {
+    const float s = state.uiScale;
+    ImGui::SetNextWindowPos(ImVec2(rx + 18.0f * s, ry + rh * 0.25f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(rw - 36.0f * s, 260.0f * s), ImGuiCond_Always);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.14f, 0.06f, 0.08f, 0.98f));
+    ImGui::PushStyleColor(ImGuiCol_Border, theme::Danger);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f);
+    ImGui::Begin("##error_overlay", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::SetWindowFontScale(1.2f);
+    ImGui::TextColored(theme::Danger, "Error: %s",
+                       state.errorTitle.empty() ? "Something went wrong" : state.errorTitle.c_str());
+    ImGui::SetWindowFontScale(1.0f);
+    ImGui::Separator();
+    ImGui::BeginChild("##err_detail", ImVec2(0, 128.0f * s), false);
+    ImGui::TextWrapped("%s", state.errorDetail.c_str());
+    ImGui::EndChild();
+
+    float halfW = (ImGui::GetContentRegionAvail().x - 10.0f * s) * 0.5f;
+    if (ImGui::Button("View Logs", ImVec2(halfW, 40.0f * s))) {
+        state.showErrorOverlay = false;
+        state.showBootSplash = false;
+        state.activeTab = Tab::Controls;
+        state.controlsSubTab = 1;
+    }
+    ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Button, theme::Cyan);
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.04f, 0.08f, 0.12f, 1.0f));
+    if (ImGui::Button("Dismiss", ImVec2(halfW, 40.0f * s))) {
+        state.showErrorOverlay = false;
+    }
+    ImGui::PopStyleColor(2);
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
 }
 
 void EngineRenderFrame() {
@@ -115,7 +152,6 @@ void EngineRenderFrame() {
     io.DisplaySize = ImVec2(static_cast<float>(g_state.width), static_cast<float>(g_state.height));
     g_state.fps = io.Framerate;
 
-    // Ensure clean GL state before rendering ImGui (prevents blank screen on MediaTek/Mali!)
     glViewport(0, 0, g_state.width, g_state.height);
     glDisable(GL_SCISSOR_TEST);
     glClearColor(theme::BgDark.x, theme::BgDark.y, theme::BgDark.z, 1.0f);
@@ -124,15 +160,20 @@ void EngineRenderFrame() {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui::NewFrame();
 
-    {
-        std::lock_guard<std::mutex> lock(g_state.mtx);
+    try {
+        std::lock_guard<std::recursive_mutex> lock(g_state.mtx);
+
+        const float rx = g_state.safeLeft;
+        const float ry = g_state.safeTop;
+        const float rw = static_cast<float>(g_state.width) - g_state.safeLeft - g_state.safeRight;
+        const float rh = static_cast<float>(g_state.height) - g_state.safeTop - g_state.safeBottom;
 
         if (g_state.sessionRunning) {
             ui::RenderLiveDesktop(g_state);
         } else {
-            ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
-            ImGui::SetNextWindowSize(ImVec2(static_cast<float>(g_state.width),
-                                            static_cast<float>(g_state.height)), ImGuiCond_Always);
+            ImGui::SetNextWindowPos(ImVec2(rx, ry), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(rw > 100 ? rw : static_cast<float>(g_state.width),
+                                            rh > 100 ? rh : static_cast<float>(g_state.height)), ImGuiCond_Always);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
             ImGui::Begin("##deskbox_root", nullptr,
                          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
@@ -142,7 +183,7 @@ void EngineRenderFrame() {
             if (g_state.showBootSplash) {
                 ui::RenderBootSplash(g_state);
             } else {
-                const float navH = 68.0f * g_state.uiScale;
+                const float navH = 64.0f * g_state.uiScale;
                 const float contentH = ImGui::GetContentRegionAvail().y - navH - 4.0f * g_state.uiScale;
 
                 switch (g_state.activeTab) {
@@ -157,6 +198,18 @@ void EngineRenderFrame() {
             ImGui::End();
             ImGui::PopStyleVar();
         }
+
+        if (g_state.showErrorOverlay) {
+            RenderErrorOverlay(g_state, rx, ry, rw, rh);
+        }
+    } catch (const std::exception& e) {
+        g_state.errorTitle = "Native Render Error";
+        g_state.errorDetail = e.what();
+        g_state.showErrorOverlay = true;
+    } catch (...) {
+        g_state.errorTitle = "Unknown Native Error";
+        g_state.errorDetail = "Unexpected C++ error caught safely.";
+        g_state.showErrorOverlay = true;
     }
 
     ImGui::Render();

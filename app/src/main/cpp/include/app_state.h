@@ -70,19 +70,28 @@ struct AppSettings {
 };
 
 struct AppState {
-    std::mutex mtx;
+    // Recursive mutex prevents self-deadlock when UI render functions call PushAction()!
+    std::recursive_mutex mtx;
 
     // Display & lifecycle
     int width = 1080;
     int height = 2400;
+    float safeTop = 0.0f;
+    float safeBottom = 0.0f;
+    float safeLeft = 0.0f;
+    float safeRight = 0.0f;
     float density = 2.75f;
     float uiScale = 1.0f;
     bool initialized = false;
     bool showBootSplash = true;
-    float bootTimer = 0.0f;
     int selectedBootPack = 0; // 0=debian12-lxqt, 1=ubuntu24-xfce
 
     Tab activeTab = Tab::Desktops;
+
+    // In-app error overlay (clean crash/error fallback)
+    bool showErrorOverlay = false;
+    std::string errorTitle;
+    std::string errorDetail;
 
     // Session state
     bool sessionRunning = false;
@@ -114,12 +123,12 @@ struct AppState {
     char shellInput[256] = "";
 
     void PushAction(const std::string& action) {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::lock_guard<std::recursive_mutex> lock(mtx);
         pendingActions.push_back(action);
     }
 
     std::string PopAction() {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::lock_guard<std::recursive_mutex> lock(mtx);
         if (pendingActions.empty()) return "";
         std::string a = pendingActions.front();
         pendingActions.pop_front();
@@ -127,11 +136,18 @@ struct AppState {
     }
 
     void AppendLog(const std::string& line) {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::lock_guard<std::recursive_mutex> lock(mtx);
         logs.push_back(line);
         while (logs.size() > 300) {
             logs.pop_front();
         }
+    }
+
+    void SetError(const std::string& title, const std::string& detail) {
+        std::lock_guard<std::recursive_mutex> lock(mtx);
+        errorTitle = title;
+        errorDetail = detail;
+        showErrorOverlay = true;
     }
 };
 

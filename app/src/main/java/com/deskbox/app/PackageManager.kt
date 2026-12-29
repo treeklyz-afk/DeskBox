@@ -145,6 +145,38 @@ class PackageManager(
         File(context.filesDir, pkg.installSubdir)
     }
 
+    /**
+     * One-tap download & install queue for ALL desktop tools:
+     * selected Linux Desktop + Wine + Box64 (.exe) + VirGL/Turnip + DXVK.
+     */
+    fun downloadAllTools(desktopId: String, isAdreno: Boolean) {
+        val gpuPack = if (isAdreno) "mesa-turnip" else "virgl-universal"
+        val orderedIds = listOf(desktopId, "wine-box64-exe", gpuPack, "dxvk-vkd3d")
+        scope.launch {
+            onLog("[Setup] Starting full desktop resource download queue...")
+            for (id in orderedIds) {
+                if (isInstalled(id)) {
+                    onLog("[Setup] Already installed: $id")
+                    continue
+                }
+                startDownload(id)
+                // Wait cleanly until current pack finishes (installed, paused, or error)
+                while (activeJobs.containsKey(id)) {
+                    delay(400L)
+                }
+                if (!isInstalled(id)) {
+                    val status = synchronized(lock) { packages.find { it.id == id }?.status }
+                    if (status == PackageItem.STATUS_PAUSED) {
+                        onLog("[Setup] Queue paused by user at $id")
+                        return@launch
+                    }
+                    onLog("[Setup] Continuing queue after issue on $id...")
+                }
+            }
+            onLog("[Setup] All desktop resources download queue complete!")
+        }
+    }
+
     fun startDownload(id: String) {
         val pkg = synchronized(lock) { packages.find { it.id == id }?.copy() } ?: return
         if (activeJobs.containsKey(id)) return

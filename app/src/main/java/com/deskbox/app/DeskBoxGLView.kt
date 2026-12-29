@@ -15,7 +15,8 @@ import javax.microedition.khronos.opengles.GL10
 class DeskBoxGLView(
     context: Context,
     private val onGpuDetected: (String) -> Unit,
-    private val onActionEmitted: (String) -> Unit
+    private val onActionEmitted: (String) -> Unit,
+    private val onFatalError: (Throwable) -> Unit
 ) : GLSurfaceView(context) {
 
     private val density = resources.displayMetrics.density
@@ -25,6 +26,8 @@ class DeskBoxGLView(
     val pendingExeAppsJson = AtomicReference<String?>(null)
     val pendingTelemetry = AtomicReference<TelemetrySnapshot?>(null)
     val pendingCoreStatus = AtomicReference<IntArray?>(null) // [proot, box64, x11, audio, storageGranted]
+    val pendingSafeInsets = AtomicReference<FloatArray?>(null) // [top, bottom, left, right]
+    val pendingError = AtomicReference<Pair<String, String>?>(null)
     val pendingSession = AtomicReference<Pair<Boolean, String>?>(null)
     val pendingVncState = AtomicReference<String?>(null) // "CONNECT|host|port" or "DISCONNECT"
     val pendingLogs = ConcurrentLinkedQueue<String>()
@@ -66,6 +69,12 @@ class DeskBoxGLView(
     }
 
     private fun drainPendingStateOnGlThread() {
+        pendingSafeInsets.getAndSet(null)?.let { ins ->
+            NativeBridge.nativeUpdateSafeInsets(ins[0], ins[1], ins[2], ins[3])
+        }
+        pendingError.getAndSet(null)?.let { (title, detail) ->
+            NativeBridge.nativeReportError(title, detail)
+        }
         pendingCoreStatus.getAndSet(null)?.let { st ->
             NativeBridge.nativeUpdateCoreStatus(st[0] == 1, st[1] == 1, st[2] == 1, st[3] == 1)
             NativeBridge.nativeUpdateStoragePermission(st[4] == 1)
@@ -113,25 +122,32 @@ class DeskBoxGLView(
 
     private inner class DeskBoxRenderer : Renderer {
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-            val rendererName = GLES30.glGetString(GLES30.GL_RENDERER) ?: "GLES3 GPU"
-            onGpuDetected(rendererName)
-            // Always safely re-create GLES3 device objects (ImGui shader + font atlas + VNC texture)
-            NativeBridge.nativeInit(density)
+            runCatching {
+                val rendererName = GLES30.glGetString(GLES30.GL_RENDERER) ?: "GLES3 GPU"
+                onGpuDetected(rendererName)
+                NativeBridge.nativeInit(density)
+            }.onFailure { onFatalError(it) }
         }
 
         override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-            NativeBridge.nativeResize(width, height, density)
+            runCatching {
+                NativeBridge.nativeResize(width, height, density)
+            }.onFailure { onFatalError(it) }
         }
 
         override fun onDrawFrame(gl: GL10?) {
-            drainPendingStateOnGlThread()
-            NativeBridge.nativeRenderFrame()
-            var count = 0
-            while (count < 8) {
-                val cmd = NativeBridge.nativePollAction()
-                if (cmd.isEmpty()) break
-                onActionEmitted(cmd)
-                count++
+            try {
+                drainPendingStateOnGlThread()
+                NativeBridge.nativeRenderFrame()
+                var count = 0
+                while (count < 8) {
+                    val cmd = NativeBridge.nativePollAction()
+                    if (cmd.isEmpty()) break
+                    onActionEmitted(cmd)
+                    count++
+                }
+            } catch (t: Throwable) {
+                onFatalError(t)
             }
         }
     }

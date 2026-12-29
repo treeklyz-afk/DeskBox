@@ -62,6 +62,7 @@ void RenderExeManagerTab(AppState& state, float contentHeight) {
             const auto& app = state.exeApps[i];
             char cid[64];
             std::snprintf(cid, sizeof(cid), "##exe_card_%zu", i);
+            ImGui::PushID(static_cast<int>(i));
             if (theme::BeginCard(cid, 118.0f * s, false, s)) {
                 ImGui::SetWindowFontScale(1.08f);
                 ImGui::TextColored(theme::TextPrimary, "%s.exe", app.name.c_str());
@@ -90,6 +91,7 @@ void RenderExeManagerTab(AppState& state, float contentHeight) {
                 }
             }
             theme::EndCard();
+            ImGui::PopID();
             ImGui::Dummy(ImVec2(0, 6.0f * s));
         }
     }

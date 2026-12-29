@@ -10,13 +10,15 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import android.view.KeyEvent
-import android.view.View
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +29,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.PrintWriter
+import java.io.StringWriter
 
 class MainActivity : AppCompatActivity() {
 
@@ -47,19 +51,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val legacyStoragePermLauncher = registerForActivityResult(
+    private val runtimePermsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
+        ensureSharedFoldersIfAllowed()
         pushCoreStatus()
         if (hasStorageAccess()) {
             pushLog("[Storage] File access permission GRANTED (/sdcard/DeskBox)")
-        } else {
-            pushLog("[Storage] Permission denied — tap Grant File Access in Dashboard")
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         telemetry = SystemTelemetry(this)
@@ -100,36 +104,79 @@ class MainActivity : AppCompatActivity() {
                 pushLog("[GPU] $gpuName")
                 pushCoreStatus()
             },
-            onActionEmitted = { action -> handleUiAction(action) }
+            onActionEmitted = { action -> handleUiAction(action) },
+            onFatalError = { err -> openCrashScreen(err) }
         )
         setContentView(glView)
+
+        // Pass real Android status bar, notch cutout, and 3-button nav bar insets to ImGui!
+        ViewCompat.setOnApplyWindowInsetsListener(glView) { _, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            glView.pendingSafeInsets.set(
+                floatArrayOf(
+                    bars.top.toFloat(),
+                    bars.bottom.toFloat(),
+                    bars.left.toFloat(),
+                    bars.right.toFloat()
+                )
+            )
+            insets
+        }
         enableImmersiveMode()
 
         pkgManager.loadBundledManifest()
         runtimeEngine.pushExeList()
         pushCoreStatus()
-        pushLog("[DeskBox] Ready • Universal ARM64 (Snapdragon/MediaTek/All)")
+        pushLog("[DeskBox] Ready | Universal ARM64 (Snapdragon/MediaTek/All)")
         pkgManager.refreshRemoteManifest()
 
-        // Smooth prompt for storage permission on legacy Android 8-10 on first launch
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !hasStorageAccess()) {
-            legacyStoragePermLauncher.launch(
-                arrayOf(
-                    Manifest.permission.READ_EXTERNAL_STORAGE,
-                    Manifest.permission.WRITE_EXTERNAL_STORAGE
-                )
-            )
-        }
+        // Automatically prompt required permissions cleanly on first app open
+        promptRequiredPermissionsOnce()
 
         handleIncomingExeIntent(intent)
 
-        // Low-overhead lock-free telemetry loop (1 Hz)
         telemetryJob = uiScope.launch(Dispatchers.Default) {
             while (isActive) {
                 glView.pendingTelemetry.set(telemetry.sample())
                 delay(1000L)
             }
         }
+    }
+
+    private fun promptRequiredPermissionsOnce() {
+        val prefs = getSharedPreferences("deskbox_prefs", MODE_PRIVATE)
+        if (prefs.getBoolean("asked_initial_perms", false)) return
+        prefs.edit().putBoolean("asked_initial_perms", true).apply()
+
+        val permsToAsk = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != AndroidPkgMgr.PERMISSION_GRANTED
+        ) {
+            permsToAsk.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !hasStorageAccess()) {
+            permsToAsk.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            permsToAsk.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+        if (permsToAsk.isNotEmpty()) {
+            runCatching { runtimePermsLauncher.launch(permsToAsk.toTypedArray()) }
+        }
+        // On Android 11+, open All Files Access setting smoothly on first launch if not granted
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !hasStorageAccess()) {
+            uiScope.launch {
+                delay(650L)
+                requestStorageAccess()
+            }
+        }
+    }
+
+    private fun openCrashScreen(err: Throwable) {
+        val sw = StringWriter()
+        err.printStackTrace(PrintWriter(sw))
+        val msg = "${err.javaClass.simpleName}: ${err.message}\n\n$sw"
+        CrashActivity.launch(this, err.message ?: "DeskBox Render Error", msg)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -156,11 +203,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun ensureSharedFoldersIfAllowed() {
+        if (hasStorageAccess()) {
+            (application as? DeskBoxApplication)?.ensureSharedDirectories()
+        }
+    }
+
     private fun pushCoreStatus() {
         val hasProot = runtimeEngine.hasBundledBinary("libproot.so") &&
             runtimeEngine.hasBundledBinary("libtalloc.so")
         val hasBox64 = runtimeEngine.hasBundledBinary("libbox64.so")
-        val hasX11 = true // Built-in Universal RFB/VNC + GLES3 Display Bridge
+        val hasX11 = true
         val hasAudio = true
         val storageOk = hasStorageAccess()
         glView.pendingCoreStatus.set(
@@ -211,6 +264,11 @@ class MainActivity : AppCompatActivity() {
         val parts = raw.split("|")
         when (parts.firstOrNull()) {
             "DOWNLOAD" -> parts.getOrNull(1)?.let { pkgManager.startDownload(it) }
+            "DOWNLOAD_ALL" -> {
+                val desktopId = parts.getOrNull(1) ?: "debian12-lxqt"
+                val isAdreno = telemetry.detectedGpuRenderer.lowercase().contains("adreno")
+                pkgManager.downloadAllTools(desktopId, isAdreno)
+            }
             "PAUSE" -> parts.getOrNull(1)?.let { pkgManager.pauseDownload(it) }
             "UNINSTALL" -> parts.getOrNull(1)?.let { pkgManager.uninstallPackage(it) }
             "REFRESH_MANIFEST" -> pkgManager.refreshRemoteManifest()
@@ -259,11 +317,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } else {
+                ensureSharedFoldersIfAllowed()
                 pushCoreStatus()
                 pushLog("[Storage] All-files access already granted!")
             }
         } else {
-            legacyStoragePermLauncher.launch(
+            runtimePermsLauncher.launch(
                 arrayOf(
                     Manifest.permission.READ_EXTERNAL_STORAGE,
                     Manifest.permission.WRITE_EXTERNAL_STORAGE
@@ -292,24 +351,19 @@ class MainActivity : AppCompatActivity() {
         return super.onKeyUp(keyCode, event)
     }
 
-    @Suppress("DEPRECATION")
     private fun enableImmersiveMode() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.insetsController?.let {
                 it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             }
-        } else {
-            window.decorView.systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                )
         }
     }
 
     override fun onResume() {
         super.onResume()
         glView.onResume()
-        pushCoreStatus() // Re-check File Access permission live when returning from Settings
+        ensureSharedFoldersIfAllowed()
+        pushCoreStatus()
     }
 
     override fun onPause() {

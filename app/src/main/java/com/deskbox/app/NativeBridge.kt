@@ -41,6 +41,8 @@ object NativeBridge {
         hasAudio: Boolean
     )
     external fun nativeUpdateStoragePermission(granted: Boolean)
+    external fun nativeUpdateSafeInsets(top: Float, bottom: Float, left: Float, right: Float)
+    external fun nativeReportError(title: String, detail: String)
     external fun nativeUpdatePackagesJson(json: String)
     external fun nativeUpdateExeAppsJson(json: String)
     external fun nativeAppendLog(line: String)

@@ -51,7 +51,7 @@ void RenderControlsLogsTab(AppState& state, float contentHeight) {
             ImGui::TextColored(theme::Cyan, "DEVICE HARDWARE");
             ImGui::Separator();
             ImGui::Text("Device: %s", state.telemetry.deviceModel.c_str());
-            ImGui::Text("OS: %s  •  ABI: %s", state.telemetry.androidVersion.c_str(), state.telemetry.abi.c_str());
+            ImGui::Text("OS: %s | ABI: %s", state.telemetry.androidVersion.c_str(), state.telemetry.abi.c_str());
             ImGui::Text("GPU: %s", state.telemetry.gpuRenderer.c_str());
             ImGui::TextColored(theme::Emerald, "Recommended: %s", state.telemetry.recommendedGpu.c_str());
         }
