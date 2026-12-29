@@ -120,27 +120,33 @@ jobs:
           cp /tmp/dl/libvulkan_freedreno.so /tmp/dl/turnip_out/lib/
           tar -cJf packs/mesa-turnip-arm64.tar.xz -C /tmp/dl/turnip_out .
 
-          # 4. Real official Termux virglrenderer-android (Universal Mali/PowerVR/All)
+          # 4. Real official Termux VirGL stack (virglrenderer-bin + angle-android + libepoxy)
           REPO_BASE="https://packages-cf.termux.dev/apt/termux-main"
           curl -fSL "${REPO_BASE}/dists/stable/main/binary-aarch64/Packages" -o /tmp/dl/Packages
-          VIRGL_REL="$(awk '
-            $0 == "Package: virglrenderer-android" { found=1; next }
-            found && /^Filename: / { print $2; exit }
-            found && /^$/ { found=0 }
-          ' /tmp/dl/Packages)"
-          if [ -n "$VIRGL_REL" ]; then
-            curl -fSL "${REPO_BASE}/${VIRGL_REL}" -o /tmp/dl/virgl.deb
-            mkdir -p /tmp/dl/virgl_out
-            dpkg-deb -x /tmp/dl/virgl.deb /tmp/dl/virgl_out
-            tar -cJf packs/virgl-universal-arm64.tar.xz -C /tmp/dl/virgl_out .
-          else
-            echo "WARNING: virglrenderer-android not found in Termux index"
-          fi
+          mkdir -p /tmp/dl/virgl_out
+          for pkg in virglrenderer-bin angle-android libepoxy; do
+            REL="$(awk -v p="$pkg" '
+              $0 == "Package: " p { found=1; next }
+              found && /^Filename: / { print $2; exit }
+              found && /^$/ { found=0 }
+            ' /tmp/dl/Packages)"
+            if [ -n "$REL" ]; then
+              curl -fSL "${REPO_BASE}/${REL}" -o "/tmp/dl/${pkg}.deb"
+              dpkg-deb -x "/tmp/dl/${pkg}.deb" /tmp/dl/virgl_out
+            else
+              echo "WARNING: $pkg not found in Termux index"
+            fi
+          done
+          tar -cJf packs/virgl-universal-arm64.tar.xz -C /tmp/dl/virgl_out .
 
           ls -lh packs/
 
       - name: Generate real packages-manifest.json with exact sizes & SHA-256 checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          mkdir -p /tmp/prev_manifest
+          gh release download "${{ inputs.release_tag }}" --pattern "packages-manifest.json" --dir /tmp/prev_manifest --clobber 2>/dev/null || true
           python3 - <<'PY'
           import hashlib, json, os
           from datetime import date
@@ -148,9 +154,19 @@ jobs:
           tag = "${{ inputs.release_tag }}"
           base_url = f"https://github.com/treeklyz-afk/DeskBox/releases/download/{tag}"
 
-          def meta(filename, fallback_mb):
+          prev_map = {}
+          prev_path = "/tmp/prev_manifest/packages-manifest.json"
+          if os.path.exists(prev_path):
+              with open(prev_path) as pf:
+                  for item in json.load(pf).get("packages", []):
+                      prev_map[item["id"]] = item
+
+          def meta(pid, filename, fallback_mb):
               path = os.path.join("packs", filename)
               if not os.path.exists(path):
+                  prev = prev_map.get(pid)
+                  if prev and prev.get("sha256"):
+                      return prev.get("size_mb", fallback_mb), prev["sha256"]
                   return fallback_mb, ""
               size_mb = max(1, round(os.path.getsize(path) / (1024 * 1024)))
               h = hashlib.sha256()
@@ -162,27 +178,27 @@ jobs:
           specs = [
               ("debian12-lxqt", "Debian 12 + LXQt Desktop", "desktop",
                "Real ARM64 Debian 12 Bookworm + LXQt Desktop (Box64 ready).", "12.8",
-               "debian12-lxqt-arm64.tar.xz", 280, True, "containers/debian12-lxqt", "startlxqt"),
+               "debian12-lxqt-arm64.tar.xz", 216, True, "containers/debian12-lxqt", "startlxqt"),
               ("ubuntu24-xfce", "Ubuntu 24.04 + XFCE Desktop", "desktop",
                "Real ARM64 Ubuntu 24.04 Noble + XFCE4 Desktop environment.", "24.04",
-               "ubuntu24-xfce-arm64.tar.xz", 520, False, "containers/ubuntu24-xfce", "startxfce4"),
+               "ubuntu24-xfce-arm64.tar.xz", 111, False, "containers/ubuntu24-xfce", "startxfce4"),
               ("wine-box64-exe", "Wine + Box64 (.exe Support Pack)", "windows",
                "Official Kron4ek Wine 11.23 amd64 — runs Windows .exe apps via Box64.", "11.23",
-               "wine-box64-arm64.tar.xz", 95, True, "runtimes/wine-box64", "wine64 explorer"),
+               "wine-box64-arm64.tar.xz", 96, True, "runtimes/wine-box64", "wine64 explorer"),
               ("mesa-turnip", "Mesa Turnip Vulkan (Snapdragon)", "gpu",
                "Official Winlator Turnip v25.1.0-R2 Vulkan driver for Adreno GPUs.", "25.1.0-R2",
-               "mesa-turnip-arm64.tar.xz", 4, False, "drivers/turnip", ""),
+               "mesa-turnip-arm64.tar.xz", 2, False, "drivers/turnip", ""),
               ("virgl-universal", "VirGL Universal Driver (Mali/All)", "gpu",
-               "Termux virglrenderer-android OpenGL bridge for Mali, PowerVR & all GPUs.", "1.0",
-               "virgl-universal-arm64.tar.xz", 6, True, "drivers/virgl", ""),
+               "Real Termux virglrenderer-bin 1.3.0 + angle-android + libepoxy for Mali/PowerVR/All GPUs.", "1.3.0",
+               "virgl-universal-arm64.tar.xz", 4, True, "drivers/virgl", ""),
               ("dxvk-vkd3d", "DXVK 3.2.1 (DirectX -> Vulkan)", "windows",
                "Official DXVK 3.2.1 translating DirectX 8/9/10/11 to Vulkan.", "3.2.1",
-               "dxvk-vkd3d.tar.xz", 12, False, "drivers/dxvk", ""),
+               "dxvk-vkd3d.tar.xz", 10, False, "drivers/dxvk", ""),
           ]
 
           pkgs = []
           for pid, name, cat, desc, ver, fname, fmb, rec, subdir, cmd in specs:
-              sz, sha = meta(fname, fmb)
+              sz, sha = meta(pid, fname, fmb)
               pkgs.append({
                   "id": pid,
                   "name": name,
