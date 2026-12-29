@@ -85,7 +85,7 @@ jobs:
           docker rm -f deb-lxqt-build
           ls -lh packs/debian12-lxqt-arm64.tar.xz
 
-      - name: Build Ubuntu 24.04 + XFCE4 ARM64 Rootfs
+      - name: Build Ubuntu 24.04 + XFCE4 FULL ARM64 Rootfs (Browser + Dev + EXE Handler)
         if: inputs.build_ubuntu_xfce
         run: |
           set -euo pipefail
@@ -96,21 +96,124 @@ jobs:
             export DEBIAN_FRONTEND=noninteractive
             apt-get update
             apt-get install -y --no-install-recommends \
-              xfce4 xfce4-terminal thunar \
+              xfce4 xfce4-terminal thunar thunar-archive-plugin \
+              xfce4-taskmanager xfce4-screenshooter mousepad ristretto galculator \
+              file-roller p7zip-full unzip zip \
               tigervnc-standalone-server x11-xserver-utils x11-utils \
               dbus-x11 mesa-utils xterm curl wget ca-certificates nano \
-              fonts-dejavu-core locales sudo procps
+              python3 python3-pip git htop net-tools iputils-ping openssh-client \
+              fonts-dejavu-core fonts-liberation locales sudo procps zenity \
+              software-properties-common gpg-agent xdg-utils
+
+            # Install REAL non-snap Firefox ESR ARM64 (Ubuntu 24.04 apt firefox is a snap stub!)
+            if add-apt-repository -y ppa:mozillateam/ppa && \
+               printf "Package: *\nPin: release o=LP-PPA-mozillateam\nPin-Priority: 1001\n" > /etc/apt/preferences.d/mozilla-firefox && \
+               apt-get update && \
+               apt-get install -y --no-install-recommends firefox-esr; then
+              ln -sf /usr/bin/firefox-esr /usr/local/bin/zx-browser
+              echo "[OK] Installed Firefox ESR from Mozilla Team PPA"
+            else
+              echo "[WARN] Mozilla PPA failed; falling back to Falkon browser"
+              apt-get install -y --no-install-recommends falkon || apt-get install -y --no-install-recommends epiphany-browser || true
+              if command -v falkon >/dev/null; then ln -sf "$(command -v falkon)" /usr/local/bin/zx-browser
+              elif command -v epiphany-browser >/dev/null; then ln -sf "$(command -v epiphany-browser)" /usr/local/bin/zx-browser
+              fi
+            fi
+
             apt-get clean
             rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
-            mkdir -p /root/Shared_SDCard /opt/deskbox/bin /opt/wine /tmp/.X11-unix /run/dbus
+
+            mkdir -p /root/Shared_SDCard /root/Desktop /opt/deskbox/bin /opt/wine /opt/dxvk /tmp/.X11-unix /run/dbus
             chmod 1777 /tmp /tmp/.X11-unix
             echo "nameserver 8.8.8.8" > /etc/resolv.conf
             echo "nameserver 1.1.1.1" >> /etc/resolv.conf
+            printf "127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n" > /etc/hosts
+
+            # Real .EXE runner script (double-click any .exe inside Thunar!)
+            cat > /usr/local/bin/zx-run-exe << "EOF"
+          #!/bin/sh
+          EXE="$1"
+          if [ -z "$EXE" ]; then
+            EXE="$(zenity --file-selection --title="Select Windows .EXE file" --file-filter="*.exe *.EXE" 2>/dev/null || true)"
+          fi
+          [ -z "$EXE" ] && exit 0
+          WINEBIN=""
+          for c in /opt/wine/bin/wine64 /opt/wine/bin/wine /opt/wine/*/bin/wine64 /opt/wine/*/bin/wine; do
+            if [ -x "$c" ]; then WINEBIN="$c"; break; fi
+          done
+          if [ -z "$WINEBIN" ] || [ ! -x /opt/deskbox/bin/libbox64.so ]; then
+            zenity --warning --title="Wine + Box64 Pack Required" --text="Install the Wine + Box64 (.exe Support Pack) from ZX Desktop Tools tab first!\n\nFile: $EXE" 2>/dev/null || \
+              echo "[ZX] Wine+Box64 pack missing. Install it from Tools tab."
+            exit 1
+          fi
+          export WINEPREFIX=/root/.wine
+          export BOX64_DYNAREC=1
+          export BOX64_NOBANNER=1
+          export DISPLAY="${DISPLAY:-:1}"
+          mkdir -p "$WINEPREFIX"
+          exec /opt/deskbox/bin/libbox64.so "$WINEBIN" "$EXE"
+          EOF
+            chmod +x /usr/local/bin/zx-run-exe
+
+            cat > /usr/share/applications/zx-wine.desktop << "EOF"
+          [Desktop Entry]
+          Name=Run Windows EXE (Wine+Box64)
+          Exec=/usr/local/bin/zx-run-exe %f
+          Type=Application
+          Terminal=false
+          Icon=applications-system
+          MimeType=application/x-msdownload;application/x-ms-dos-executable;application/x-wine-extension-msp;
+          Categories=System;Utility;
+          EOF
+            update-desktop-database /usr/share/applications 2>/dev/null || true
+            xdg-mime default zx-wine.desktop application/x-msdownload 2>/dev/null || true
+
+            # Real Desktop shortcuts on /root/Desktop/
+            cat > /root/Desktop/Browser.desktop << "EOF"
+          [Desktop Entry]
+          Name=Web Browser
+          Exec=env MOZ_DISABLE_CONTENT_SANDBOX=1 /usr/local/bin/zx-browser
+          Icon=web-browser
+          Type=Application
+          EOF
+            cat > /root/Desktop/Terminal.desktop << "EOF"
+          [Desktop Entry]
+          Name=Terminal
+          Exec=xfce4-terminal
+          Icon=utilities-terminal
+          Type=Application
+          EOF
+            cat > /root/Desktop/Shared_SDCard.desktop << "EOF"
+          [Desktop Entry]
+          Name=Phone Storage
+          Exec=thunar /root/Shared_SDCard
+          Icon=folder
+          Type=Application
+          EOF
+            cat > /root/Desktop/Run_EXE.desktop << "EOF"
+          [Desktop Entry]
+          Name=Run Windows .EXE
+          Exec=/usr/local/bin/zx-run-exe
+          Icon=applications-system
+          Type=Application
+          EOF
+            cat > /root/Desktop/TaskManager.desktop << "EOF"
+          [Desktop Entry]
+          Name=Task Manager
+          Exec=xfce4-taskmanager
+          Icon=utilities-system-monitor
+          Type=Application
+          EOF
+            chmod +x /root/Desktop/*.desktop
+
             cat > /root/.xstartup << "EOF"
           #!/bin/sh
           unset SESSION_MANAGER
           unset DBUS_SESSION_BUS_ADDRESS
           export XDG_RUNTIME_DIR=/tmp/runtime-root
+          export QT_X11_NO_MITSHM=1
+          export NO_AT_BRIDGE=1
+          export MOZ_DISABLE_CONTENT_SANDBOX=1
           mkdir -p "$XDG_RUNTIME_DIR"
           chmod 700 "$XDG_RUNTIME_DIR"
           exec dbus-launch --exit-with-session startxfce4
@@ -171,7 +274,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p /tmp/prev_manifest
-          gh release download "${{ inputs.release_tag }}" --pattern "packages-manifest.json" --dir /tmp/prev_manifest --clobber 2>/dev/null || true
+          gh release download "${{ inputs.release_tag }}" --pattern "packages-manifest.json" --dir /tmp/prev_manifest --clobber 2>/dev/null || \
+            gh release download "packs-v1" --pattern "packages-manifest.json" --dir /tmp/prev_manifest --clobber 2>/dev/null || true
           python3 - <<'PY'
           import hashlib, json, os
           from datetime import date
@@ -191,31 +295,28 @@ jobs:
               if not os.path.exists(path):
                   prev = prev_map.get(pid)
                   if prev and prev.get("sha256"):
-                      return prev.get("size_mb", fallback_mb), prev["sha256"]
-                  return fallback_mb, ""
+                      return prev.get("size_mb", fallback_mb), prev["sha256"], prev.get("url", f"{base_url}/{filename}")
+                  return fallback_mb, "", f"{base_url}/{filename}"
               size_mb = max(1, round(os.path.getsize(path) / (1024 * 1024)))
               h = hashlib.sha256()
               with open(path, "rb") as f:
                   for chunk in iter(lambda: f.read(1024 * 1024), b""):
                       h.update(chunk)
-              return size_mb, h.hexdigest()
+              return size_mb, h.hexdigest(), f"{base_url}/{filename}"
 
           specs = [
-              ("debian12-lxqt", "Debian 12 + LXQt Desktop", "desktop",
-               "Real ARM64 Debian 12 Bookworm + LXQt Desktop (Box64 ready).", "12.8",
-               "debian12-lxqt-arm64.tar.xz", 216, True, "containers/debian12-lxqt", "startlxqt"),
-              ("ubuntu24-xfce", "Ubuntu 24.04 + XFCE Desktop", "desktop",
-               "Real ARM64 Ubuntu 24.04 Noble + XFCE4 Desktop environment.", "24.04",
-               "ubuntu24-xfce-arm64.tar.xz", 111, False, "containers/ubuntu24-xfce", "startxfce4"),
+              ("ubuntu24-xfce", "Ubuntu 24.04 LTS Full (XFCE + Browser)", "desktop",
+               "Full offline-ready ARM64 Ubuntu 24.04 + XFCE4 + Firefox ESR + Dev Tools + Wine .EXE handler.", "24.04-full",
+               "ubuntu24-xfce-arm64.tar.xz", 280, True, "containers/ubuntu24-xfce", "startxfce4"),
               ("wine-box64-exe", "Wine + Box64 (.exe Support Pack)", "windows",
                "Official Kron4ek Wine 11.23 amd64 — runs Windows .exe apps via Box64.", "11.23",
                "wine-box64-arm64.tar.xz", 96, True, "runtimes/wine-box64", "wine64 explorer"),
-              ("mesa-turnip", "Mesa Turnip Vulkan (Snapdragon)", "gpu",
-               "Official Winlator Turnip v25.1.0-R2 Vulkan driver for Adreno GPUs.", "25.1.0-R2",
-               "mesa-turnip-arm64.tar.xz", 2, False, "drivers/turnip", ""),
               ("virgl-universal", "VirGL Universal Driver (Mali/All)", "gpu",
                "Real Termux virglrenderer-bin 1.3.0 + angle-android + libepoxy for Mali/PowerVR/All GPUs.", "1.3.0",
                "virgl-universal-arm64.tar.xz", 4, True, "drivers/virgl", ""),
+              ("mesa-turnip", "Mesa Turnip Vulkan (Snapdragon)", "gpu",
+               "Official Winlator Turnip v25.1.0-R2 Vulkan driver for Adreno GPUs.", "25.1.0-R2",
+               "mesa-turnip-arm64.tar.xz", 2, False, "drivers/turnip", ""),
               ("dxvk-vkd3d", "DXVK 3.2.1 (DirectX -> Vulkan)", "windows",
                "Official DXVK 3.2.1 translating DirectX 8/9/10/11 to Vulkan.", "3.2.1",
                "dxvk-vkd3d.tar.xz", 10, False, "drivers/dxvk", ""),
@@ -223,7 +324,7 @@ jobs:
 
           pkgs = []
           for pid, name, cat, desc, ver, fname, fmb, rec, subdir, cmd in specs:
-              sz, sha = meta(pid, fname, fmb)
+              sz, sha, url = meta(pid, fname, fmb)
               pkgs.append({
                   "id": pid,
                   "name": name,
@@ -233,7 +334,7 @@ jobs:
                   "size_mb": sz,
                   "archive_type": "tar.xz",
                   "sha256": sha,
-                  "url": f"{base_url}/{fname}",
+                  "url": url,
                   "recommended": rec,
                   "install_subdir": subdir,
                   "desktop_cmd": cmd
