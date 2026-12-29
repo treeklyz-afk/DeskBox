@@ -30,6 +30,7 @@ class RuntimeEngine(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val exeDbFile = File(context.filesDir, "exe_apps.json")
     private val exeApps = mutableListOf<ExeAppEntry>()
+    private val audioBridge = AudioBridge(onLog)
     @Volatile private var activeProcess: Process? = null
     @Volatile private var wakeLock: AndroidPowerManager.WakeLock? = null
     @Volatile var isRunning: Boolean = false

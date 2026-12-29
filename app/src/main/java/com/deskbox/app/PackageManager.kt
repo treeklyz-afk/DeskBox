@@ -48,6 +48,8 @@ class PackageManager(
 
     companion object {
         const val RELEASE_MANIFEST_URL =
+            "https://github.com/treeklyz-afk/DeskBox/releases/download/packs-v3/packages-manifest.json"
+        const val V2_MANIFEST_URL =
             "https://github.com/treeklyz-afk/DeskBox/releases/download/packs-v2/packages-manifest.json"
         const val LEGACY_MANIFEST_URL =
             "https://github.com/treeklyz-afk/DeskBox/releases/download/packs-v1/packages-manifest.json"
