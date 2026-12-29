@@ -1,6 +1,7 @@
 package com.deskbox.app
 
 import android.content.Context
+import android.os.Environment
 import android.os.PowerManager as AndroidPowerManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +15,7 @@ import okhttp3.Request
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.File
@@ -42,6 +44,7 @@ class PackageManager(
     private val packages = mutableListOf<PackageItem>()
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val lock = Any()
+    private val installedDbInternal = File(context.filesDir, "installed_packs.json")
 
     companion object {
         const val RELEASE_MANIFEST_URL =
@@ -51,16 +54,88 @@ class PackageManager(
         private const val MAX_RETRIES = 3
     }
 
+    /**
+     * Phone shared storage cache (/sdcard/DeskBox/Packs) so downloaded packs survive
+     * offline restarts and even app reinstalls without re-downloading!
+     */
+    private fun getSharedPacksDir(): File? {
+        return runCatching {
+            val dir = File(Environment.getExternalStorageDirectory(), "DeskBox/Packs")
+            if (dir.exists() || dir.mkdirs()) {
+                if (dir.canWrite()) dir else null
+            } else null
+        }.getOrNull()
+    }
+
+    private fun getArchiveFileForRead(pkg: PackageItem): File? {
+        val ext = if (pkg.archiveType.isNotBlank()) pkg.archiveType else "tar.xz"
+        val shared = getSharedPacksDir()?.let { File(it, "${pkg.id}.$ext") }
+        if (shared != null && shared.exists() && shared.length() > 1024L * 100L) return shared
+        val internal = File(File(context.filesDir, "downloads"), "${pkg.id}.$ext")
+        if (internal.exists() && internal.length() > 1024L * 100L) return internal
+        return null
+    }
+
+    private fun getPartFileForWrite(pkg: PackageItem): File {
+        val base = getSharedPacksDir() ?: File(context.filesDir, "downloads").apply { mkdirs() }
+        return File(base, "${pkg.id}.part")
+    }
+
+    private fun getFinalArchiveTarget(pkg: PackageItem): File {
+        val ext = if (pkg.archiveType.isNotBlank()) pkg.archiveType else "tar.xz"
+        val base = getSharedPacksDir() ?: File(context.filesDir, "downloads").apply { mkdirs() }
+        return File(base, "${pkg.id}.$ext")
+    }
+
+    private fun readPersistedInstalledIds(): MutableSet<String> {
+        val set = mutableSetOf<String>()
+        if (installedDbInternal.exists()) {
+            runCatching {
+                val arr = JSONArray(installedDbInternal.readText())
+                for (i in 0 until arr.length()) set.add(arr.getString(i))
+            }
+        }
+        return set
+    }
+
+    private fun savePersistedInstalledIds() {
+        runCatching {
+            val arr = JSONArray()
+            synchronized(lock) {
+                packages.filter { it.status == PackageItem.STATUS_INSTALLED }.forEach { arr.put(it.id) }
+            }
+            installedDbInternal.writeText(arr.toString())
+            // Mirror record to shared phone storage so user sees installed status even offline
+            getSharedPacksDir()?.let { dir ->
+                runCatching { File(dir, "installed_packs.json").writeText(arr.toString()) }
+            }
+        }
+    }
+
+    private fun isTrulyInstalledOnDisk(id: String, installDir: File, persisted: Set<String>): Boolean {
+        val marker = File(installDir, ".deskbox_installed")
+        if (marker.exists() && installDir.exists()) return true
+        if (persisted.contains(id) && installDir.exists()) {
+            // Check non-empty rootfs/runtime directory
+            val children = installDir.list()
+            if (children != null && children.isNotEmpty()) {
+                runCatching { marker.writeText("verified") }
+                return true
+            }
+        }
+        return false
+    }
+
     fun loadBundledManifest() {
         val raw = runCatching {
             context.assets.open("packages-manifest.json").bufferedReader().use { it.readText() }
         }.getOrNull() ?: return
-        parseAndApplyManifest(raw, "bundled")
+        parseAndApplyManifest(raw, "offline")
     }
 
     fun refreshRemoteManifest() {
         scope.launch {
-            onLog("[Packages] Checking latest packs manifest...")
+            onLog("[Packages] Checking manifest (works offline if already installed)...")
             val urls = listOf(RELEASE_MANIFEST_URL, FALLBACK_MANIFEST_URL)
             for (url in urls) {
                 val ok = runCatching {
@@ -68,6 +143,8 @@ class PackageManager(
                     client.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@runCatching false
                         val body = resp.body?.string() ?: return@runCatching false
+                        // Cache latest manifest locally for future offline boots!
+                        runCatching { File(context.filesDir, "cached_manifest.json").writeText(body) }
                         val label = if (url == RELEASE_MANIFEST_URL) "packs-v1" else "github"
                         parseAndApplyManifest(body, label)
                         true
@@ -75,20 +152,27 @@ class PackageManager(
                 }.getOrDefault(false)
                 if (ok) return@launch
             }
-            onLog("[Packages] Using bundled catalog (offline/unreachable)")
+            // Offline fallback: use cached manifest if newer than bundled asset
+            val cached = File(context.filesDir, "cached_manifest.json")
+            if (cached.exists()) {
+                parseAndApplyManifest(cached.readText(), "offline cache")
+            } else {
+                onLog("[Packages] Offline mode active (using saved local packs)")
+            }
         }
     }
 
     private fun parseAndApplyManifest(rawJson: String, source: String) {
         val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return
         val arr = root.optJSONArray("packages") ?: return
+        val persisted = readPersistedInstalledIds()
         val parsed = mutableListOf<PackageItem>()
+
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
             val id = o.optString("id")
             val subdir = o.optString("install_subdir")
             val installDir = File(context.filesDir, subdir)
-            val marker = File(installDir, ".deskbox_installed")
             val active = activeJobs.containsKey(id)
 
             // Keep live progress if a download/extraction is actively running right now
@@ -98,6 +182,7 @@ class PackageManager(
                 continue
             }
 
+            val installed = isTrulyInstalledOnDisk(id, installDir, persisted)
             val item = PackageItem(
                 id = id,
                 name = o.optString("name"),
@@ -111,17 +196,30 @@ class PackageManager(
                 recommended = o.optBoolean("recommended", false),
                 installSubdir = subdir,
                 desktopCmd = o.optString("desktop_cmd", ""),
-                status = if (marker.exists()) PackageItem.STATUS_INSTALLED else PackageItem.STATUS_AVAILABLE,
-                progress = if (marker.exists()) 1f else 0f
+                status = if (installed) PackageItem.STATUS_INSTALLED else PackageItem.STATUS_AVAILABLE,
+                progress = if (installed) 1f else 0f
             )
-            val partFile = File(File(context.filesDir, "downloads"), "${item.id}.part")
-            if (!marker.exists() && partFile.exists() && partFile.length() > 0L) {
-                item.status = PackageItem.STATUS_PAUSED
-                item.downloadedBytes = partFile.length()
-                val estTotal = item.sizeMb.toLong() * 1024L * 1024L
-                if (estTotal > 0L) {
-                    item.progress = (partFile.length().toFloat() / estTotal).coerceIn(0f, 0.99f)
-                    item.totalBytes = estTotal
+
+            if (!installed) {
+                // Check if the full archive is already saved on phone storage (/sdcard/DeskBox/Packs/)!
+                val cachedArchive = getArchiveFileForRead(item)
+                if (cachedArchive != null) {
+                    item.status = PackageItem.STATUS_PAUSED
+                    item.downloadedBytes = cachedArchive.length()
+                    item.totalBytes = cachedArchive.length()
+                    item.progress = 0.99f
+                    item.errorMsg = "Saved on phone - tap Resume to install offline"
+                } else {
+                    val partFile = getPartFileForWrite(item)
+                    if (partFile.exists() && partFile.length() > 0L) {
+                        item.status = PackageItem.STATUS_PAUSED
+                        item.downloadedBytes = partFile.length()
+                        val estTotal = item.sizeMb.toLong() * 1024L * 1024L
+                        if (estTotal > 0L) {
+                            item.progress = (partFile.length().toFloat() / estTotal).coerceIn(0f, 0.99f)
+                            item.totalBytes = estTotal
+                        }
+                    }
                 }
             }
             parsed.add(item)
@@ -130,6 +228,7 @@ class PackageManager(
             packages.clear()
             packages.addAll(parsed)
         }
+        savePersistedInstalledIds()
         onLog("[Packages] Loaded ${parsed.size} packs ($source)")
         notifyUpdate()
     }
@@ -137,7 +236,18 @@ class PackageManager(
     fun getSnapshot(): List<PackageItem> = synchronized(lock) { packages.map { it.copy() } }
 
     fun isInstalled(id: String): Boolean = synchronized(lock) {
-        packages.find { it.id == id }?.status == PackageItem.STATUS_INSTALLED
+        val pkg = packages.find { it.id == id } ?: return false
+        if (pkg.status == PackageItem.STATUS_INSTALLED) return true
+        val dir = File(context.filesDir, pkg.installSubdir)
+        File(dir, ".deskbox_installed").exists()
+    }
+
+    fun getInstalledDesktopId(): String? = synchronized(lock) {
+        packages.firstOrNull {
+            it.category == "desktop" &&
+                (it.status == PackageItem.STATUS_INSTALLED ||
+                    File(context.filesDir, "${it.installSubdir}/.deskbox_installed").exists())
+        }?.id
     }
 
     fun getInstallDir(id: String): File? = synchronized(lock) {
@@ -145,35 +255,31 @@ class PackageManager(
         File(context.filesDir, pkg.installSubdir)
     }
 
-    /**
-     * One-tap download & install queue for ALL desktop tools:
-     * selected Linux Desktop + Wine + Box64 (.exe) + VirGL/Turnip + DXVK.
-     */
     fun downloadAllTools(desktopId: String, isAdreno: Boolean) {
         val gpuPack = if (isAdreno) "mesa-turnip" else "virgl-universal"
         val orderedIds = listOf(desktopId, "wine-box64-exe", gpuPack, "dxvk-vkd3d")
         scope.launch {
-            onLog("[Setup] Starting full desktop resource download queue...")
+            onLog("[Setup] Starting full desktop resource setup...")
             for (id in orderedIds) {
                 if (isInstalled(id)) {
-                    onLog("[Setup] Already installed: $id")
+                    onLog("[Setup] Already installed locally: $id (skipping download)")
                     continue
                 }
                 startDownload(id)
-                // Wait cleanly until current pack finishes (installed, paused, or error)
                 while (activeJobs.containsKey(id)) {
                     delay(400L)
                 }
                 if (!isInstalled(id)) {
                     val status = synchronized(lock) { packages.find { it.id == id }?.status }
                     if (status == PackageItem.STATUS_PAUSED) {
-                        onLog("[Setup] Queue paused by user at $id")
+                        onLog("[Setup] Queue paused at $id")
                         return@launch
                     }
-                    onLog("[Setup] Continuing queue after issue on $id...")
+                    onLog("[Setup] Continuing after issue on $id")
                 }
             }
-            onLog("[Setup] All desktop resources download queue complete!")
+            savePersistedInstalledIds()
+            onLog("[Setup] All resources ready offline on phone storage!")
         }
     }
 
@@ -182,63 +288,71 @@ class PackageManager(
         if (activeJobs.containsKey(id)) return
 
         val job = scope.launch {
-            val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
-            val partFile = File(downloadsDir, "${pkg.id}.part")
             val installDir = File(context.filesDir, pkg.installSubdir)
-
-            // Hold partial wake lock so phone CPU doesn't sleep mid-download/extraction
             val pm = context.getSystemService(Context.POWER_SERVICE) as? AndroidPowerManager
             val wakeLock = runCatching {
-                pm?.newWakeLock(AndroidPowerManager.PARTIAL_WAKE_LOCK, "DeskBox::Download_$id")
+                pm?.newWakeLock(AndroidPowerManager.PARTIAL_WAKE_LOCK, "ZXDesktop::Download_$id")
             }.getOrNull()
             runCatching { wakeLock?.acquire(20 * 60 * 1000L) }
 
             try {
-                var downloadedOk = false
-                var lastError: Exception? = null
-
-                for (attempt in 1..MAX_RETRIES) {
-                    try {
-                        updatePkg(id) {
-                            it.status = PackageItem.STATUS_DOWNLOADING
-                            it.errorMsg = ""
-                        }
-                        downloadWithResume(pkg, partFile, attempt)
-                        downloadedOk = true
-                        break
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (e: Exception) {
-                        lastError = e
-                        onLog("[Download] Retry $attempt/$MAX_RETRIES for ${pkg.id}: ${e.message}")
-                        if (attempt < MAX_RETRIES) {
-                            delay(1500L * attempt)
+                // 1. Check if full archive is already stored on phone (/sdcard/DeskBox/Packs/) for OFFLINE install!
+                var archiveFile = getArchiveFileForRead(pkg)
+                if (archiveFile != null) {
+                    onLog("[Offline] Found saved pack on phone: ${archiveFile.absolutePath}")
+                } else {
+                    val partFile = getPartFileForWrite(pkg)
+                    var downloadedOk = false
+                    var lastError: Exception? = null
+                    for (attempt in 1..MAX_RETRIES) {
+                        try {
+                            updatePkg(id) {
+                                it.status = PackageItem.STATUS_DOWNLOADING
+                                it.errorMsg = ""
+                            }
+                            downloadWithResume(pkg, partFile, attempt)
+                            downloadedOk = true
+                            break
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (e: Exception) {
+                            lastError = e
+                            onLog("[Download] Retry $attempt/$MAX_RETRIES for ${pkg.id}: ${e.message}")
+                            if (attempt < MAX_RETRIES) delay(1500L * attempt)
                         }
                     }
+                    if (!downloadedOk) {
+                        throw lastError ?: IllegalStateException("Download failed")
+                    }
+                    // Save finished archive permanently in /sdcard/DeskBox/Packs/ (so offline reinstall works!)
+                    val finalTarget = getFinalArchiveTarget(pkg)
+                    if (finalTarget.exists()) finalTarget.delete()
+                    if (!partFile.renameTo(finalTarget)) {
+                        partFile.copyTo(finalTarget, overwrite = true)
+                        partFile.delete()
+                    }
+                    archiveFile = finalTarget
+                    onLog("[Storage] Saved permanently at ${archiveFile.absolutePath}")
                 }
 
-                if (!downloadedOk) {
-                    throw lastError ?: IllegalStateException("Download failed after retries")
-                }
-
-                // SHA-256 verification
+                // 2. SHA-256 verification
                 if (pkg.sha256.isNotBlank()) {
                     updatePkg(id) {
                         it.status = PackageItem.STATUS_EXTRACTING
                         it.progress = 0.02f
                         it.speedMbps = 0f
-                        it.errorMsg = "Verifying SHA-256..."
+                        it.errorMsg = "Verifying checksum..."
                     }
                     onLog("[Verify] Checking SHA-256 for ${pkg.id}...")
-                    val actual = sha256Hex(partFile)
+                    val actual = sha256Hex(archiveFile)
                     if (!actual.equals(pkg.sha256.trim(), ignoreCase = true)) {
-                        partFile.delete()
-                        throw IllegalStateException("Checksum mismatch! Tap Retry to download again.")
+                        archiveFile.delete()
+                        throw IllegalStateException("Checksum mismatch! Tap Retry.")
                     }
                 }
 
-                // Live progress extraction (with hardlinks + symlinks + executable bits)
-                val archiveSize = partFile.length().coerceAtLeast(1L)
+                // 3. Extract with live MB + file count progress & hardlink support
+                val archiveSize = archiveFile.length().coerceAtLeast(1L)
                 updatePkg(id) {
                     it.status = PackageItem.STATUS_EXTRACTING
                     it.progress = 0.05f
@@ -249,11 +363,8 @@ class PackageManager(
                 }
                 onLog("[Extract] Unpacking ${pkg.id} (${archiveSize / (1024 * 1024)} MB)...")
 
-                // Clear old partial extraction cleanly
-                if (installDir.exists()) {
-                    installDir.deleteRecursively()
-                }
-                extractTarArchiveWithProgress(partFile, installDir, pkg.archiveType, archiveSize) { readBytes, filesCount ->
+                if (installDir.exists()) installDir.deleteRecursively()
+                extractTarArchiveWithProgress(archiveFile, installDir, pkg.archiveType, archiveSize) { readBytes, filesCount ->
                     val frac = (readBytes.toFloat() / archiveSize.toFloat()).coerceIn(0f, 0.99f)
                     updatePkg(id) {
                         it.status = PackageItem.STATUS_EXTRACTING
@@ -265,7 +376,7 @@ class PackageManager(
                 }
 
                 File(installDir, ".deskbox_installed").writeText(pkg.version)
-                partFile.delete()
+                // Keep archiveFile saved in /sdcard/DeskBox/Packs/ for permanent offline re-install!
 
                 updatePkg(id) {
                     it.status = PackageItem.STATUS_INSTALLED
@@ -273,7 +384,8 @@ class PackageManager(
                     it.speedMbps = 0f
                     it.errorMsg = ""
                 }
-                onLog("[Packages] Installed ${pkg.name} successfully!")
+                savePersistedInstalledIds()
+                onLog("[Packages] Installed ${pkg.name}! Stored for offline use.")
             } catch (_: CancellationException) {
                 updatePkg(id) {
                     it.status = PackageItem.STATUS_PAUSED
@@ -308,11 +420,9 @@ class PackageManager(
         onLog("[Download] ${pkg.name} (attempt $attempt, resume=${existingBytes / 1024} KB)")
 
         client.newCall(reqBuilder.build()).execute().use { resp ->
-            // HTTP 416 = partial file already complete or stale offset -> reset cleanly once
             if (resp.code == 416 && existingBytes > 0L) {
-                onLog("[Download] Range mismatch (416), resetting partial file for ${pkg.id}")
                 partFile.delete()
-                throw IllegalStateException("Range reset, retrying from start")
+                throw IllegalStateException("Range reset, retrying cleanly")
             }
             if (!resp.isSuccessful && resp.code != 206) {
                 throw IllegalStateException("HTTP ${resp.code}: ${resp.message}")
@@ -378,7 +488,8 @@ class PackageManager(
         scope.launch {
             runCatching {
                 File(context.filesDir, pkg.installSubdir).deleteRecursively()
-                File(File(context.filesDir, "downloads"), "${pkg.id}.part").delete()
+                getArchiveFileForRead(pkg)?.delete()
+                getPartFileForWrite(pkg).delete()
             }
             updatePkg(id) {
                 it.status = PackageItem.STATUS_AVAILABLE
@@ -387,6 +498,7 @@ class PackageManager(
                 it.totalBytes = 0L
                 it.errorMsg = ""
             }
+            savePersistedInstalledIds()
             onLog("[Packages] Removed ${pkg.name}")
         }
     }
@@ -431,13 +543,10 @@ class PackageManager(
                         val cleanName = entry.name.removePrefix("./").removePrefix("/")
                         if (cleanName.isBlank()) continue
                         val outFile = File(destDir, cleanName)
-                        if (!outFile.canonicalPath.startsWith(canonicalDest)) {
-                            continue // prevent path traversal
-                        }
+                        if (!outFile.canonicalPath.startsWith(canonicalDest)) continue
+
                         when {
-                            entry.isDirectory -> {
-                                outFile.mkdirs()
-                            }
+                            entry.isDirectory -> outFile.mkdirs()
                             entry.isSymbolicLink -> {
                                 outFile.parentFile?.mkdirs()
                                 runCatching {
@@ -446,7 +555,6 @@ class PackageManager(
                                 }
                             }
                             entry.isLink -> {
-                                // Crucial for docker-exported Debian/Ubuntu rootfs (busybox/perl/git hardlinks!)
                                 val targetClean = entry.linkName.removePrefix("./").removePrefix("/")
                                 val targetFile = File(destDir, targetClean)
                                 outFile.parentFile?.mkdirs()

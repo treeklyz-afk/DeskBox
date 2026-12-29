@@ -209,17 +209,20 @@ void DrawMonitorLogo(ImDrawList* dl, ImVec2 center, float size) {
 
 void DrawHeroMonitorPreview(ImDrawList* dl, ImVec2 minPos, ImVec2 maxPos, float scale) {
     const Palette& p = Current();
-    float w = maxPos.x - minPos.x;
-    float h = maxPos.y - minPos.y;
-    // Ambient bloom behind monitor
-    ImVec2 glowC(minPos.x + w * 0.5f, minPos.y + h * 0.45f);
-    dl->AddCircleFilled(glowC, w * 0.46f, ImGui::GetColorU32(ImVec4(p.accent.x, p.accent.y, p.accent.z, 0.22f)), 32);
+    float availW = maxPos.x - minPos.x;
+    float availH = maxPos.y - minPos.y;
+    // Maintain crisp 16:10 aspect ratio on both portrait and landscape screens!
+    float targetW = availH * 1.55f;
+    float w = (targetW < availW) ? targetW : availW;
+    float ox = minPos.x + (availW - w) * 0.5f;
+    float h = availH;
 
-    // Slight perspective monitor screen
-    ImVec2 sMin(minPos.x + w * 0.06f, minPos.y + h * 0.12f);
-    ImVec2 sMax(minPos.x + w * 0.94f, minPos.y + h * 0.76f);
+    ImVec2 glowC(ox + w * 0.5f, minPos.y + h * 0.45f);
+    dl->AddCircleFilled(glowC, h * 0.56f, ImGui::GetColorU32(ImVec4(p.accent.x, p.accent.y, p.accent.z, 0.20f)), 32);
+
+    ImVec2 sMin(ox + w * 0.04f, minPos.y + h * 0.12f);
+    ImVec2 sMax(ox + w * 0.96f, minPos.y + h * 0.76f);
     dl->AddRectFilled(sMin, sMax, IM_COL32(8, 12, 28, 255), 8.0f * scale);
-    // Blue/violet abstract bloom wallpaper inside monitor
     dl->AddRectFilledMultiColor(
         ImVec2(sMin.x + 3.0f * scale, sMin.y + 3.0f * scale),
         ImVec2(sMax.x - 3.0f * scale, sMax.y - 3.0f * scale),
@@ -228,25 +231,22 @@ void DrawHeroMonitorPreview(ImDrawList* dl, ImVec2 minPos, ImVec2 maxPos, float 
         IM_COL32(94, 42, 198, 255),
         IM_COL32(10, 22, 62, 255)
     );
-    // Swirling petal highlights
     ImVec2 c((sMin.x + sMax.x) * 0.5f, (sMin.y + sMax.y) * 0.52f);
     float r = (sMax.y - sMin.y) * 0.36f;
-    dl->AddCircleFilled(ImVec2(c.x - r * 0.35f, c.y + r * 0.05f), r * 0.75f, IM_COL32(56, 189, 248, 165), 24);
-    dl->AddCircleFilled(ImVec2(c.x + r * 0.28f, c.y - r * 0.12f), r * 0.65f, IM_COL32(129, 140, 248, 185), 24);
-    dl->AddCircleFilled(ImVec2(c.x, c.y + r * 0.22f), r * 0.55f, IM_COL32(192, 132, 252, 150), 24);
-    // Tiny taskbar inside preview monitor
-    dl->AddRectFilled(ImVec2(sMin.x + 3.0f * scale, sMax.y - 10.0f * scale),
+    dl->AddCircleFilled(ImVec2(c.x - r * 0.35f, c.y + r * 0.05f), r * 0.72f, IM_COL32(56, 189, 248, 165), 24);
+    dl->AddCircleFilled(ImVec2(c.x + r * 0.28f, c.y - r * 0.12f), r * 0.62f, IM_COL32(129, 140, 248, 185), 24);
+    dl->AddCircleFilled(ImVec2(c.x, c.y + r * 0.22f), r * 0.52f, IM_COL32(192, 132, 252, 150), 24);
+    dl->AddRectFilled(ImVec2(sMin.x + 3.0f * scale, sMax.y - 9.0f * scale),
                       ImVec2(sMax.x - 3.0f * scale, sMax.y - 3.0f * scale),
                       IM_COL32(10, 14, 28, 210));
     dl->AddRect(sMin, sMax, ImGui::GetColorU32(ImVec4(0.60f, 0.55f, 0.95f, 0.85f)), 8.0f * scale, 0, 2.0f * scale);
 
-    // Stand neck + base
     float cx = (sMin.x + sMax.x) * 0.5f;
     dl->AddRectFilled(ImVec2(cx - 8.0f * scale, sMax.y),
-                      ImVec2(cx + 8.0f * scale, sMax.y + 16.0f * scale),
+                      ImVec2(cx + 8.0f * scale, sMax.y + 15.0f * scale),
                       IM_COL32(42, 46, 78, 255));
-    dl->AddRectFilled(ImVec2(cx - 28.0f * scale, sMax.y + 14.0f * scale),
-                      ImVec2(cx + 28.0f * scale, sMax.y + 20.0f * scale),
+    dl->AddRectFilled(ImVec2(cx - 26.0f * scale, sMax.y + 13.0f * scale),
+                      ImVec2(cx + 26.0f * scale, sMax.y + 19.0f * scale),
                       ImGui::GetColorU32(p.accent), 3.0f * scale);
 }
 
@@ -267,19 +267,27 @@ bool DrawGradientPillButton(const char* id, const char* label, ImVec2 size, floa
                       ImGui::GetColorU32(ImVec4(p.accent.x, p.accent.y, p.accent.z, hovered ? 0.42f : 0.28f)),
                       rad + 3.0f * scale);
 
-    ImU32 cLeft = ImGui::GetColorU32(active ? p.accentDark : p.accent);
-    ImU32 cRight = ImGui::GetColorU32(active ? p.accentDark : p.accentAlt);
-    // Pill background approximated cleanly with clipped gradient + rounded caps
-    dl->AddRectFilled(pos, maxPos, cLeft, rad);
-    ImVec2 midMax(maxPos.x, maxPos.y);
-    dl->AddRectFilled(ImVec2(pos.x + size.x * 0.35f, pos.y), midMax, cRight, rad);
+    // Seamless pill gradient via vertex color interpolation (zero seam!)
+    int vtxStart = dl->VtxBuffer.Size;
+    dl->AddRectFilled(pos, maxPos, IM_COL32(255, 255, 255, 255), rad);
+    int vtxEnd = dl->VtxBuffer.Size;
+    ImVec4 c0 = active ? p.accentDark : p.accent;
+    ImVec4 c1 = active ? p.accentDark : p.accentAlt;
+    for (int i = vtxStart; i < vtxEnd; ++i) {
+        ImDrawVert& v = dl->VtxBuffer[i];
+        float t = (size.x > 1.0f) ? ((v.pos.x - pos.x) / size.x) : 0.0f;
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        float r = c0.x + (c1.x - c0.x) * t;
+        float g = c0.y + (c1.y - c0.y) * t;
+        float b = c0.z + (c1.z - c0.z) * t;
+        v.col = ImGui::ColorConvertFloat4ToU32(ImVec4(r, g, b, 1.0f));
+    }
     dl->AddRect(pos, maxPos, IM_COL32(255, 255, 255, 70), rad, 0, 1.2f);
 
-    // Center label + left play triangle + right chevron
     ImVec2 ts = ImGui::CalcTextSize(label);
     ImVec2 tPos(pos.x + (size.x - ts.x) * 0.5f + 4.0f * scale, pos.y + (size.y - ts.y) * 0.5f);
 
-    // Play triangle
     float triX = tPos.x - 16.0f * scale;
     float cy = pos.y + size.y * 0.5f;
     dl->AddTriangleFilled(
@@ -288,10 +296,8 @@ bool DrawGradientPillButton(const char* id, const char* label, ImVec2 size, floa
         ImVec2(triX + 5.0f * scale, cy),
         IM_COL32(255, 255, 255, 245)
     );
-
     dl->AddText(tPos, IM_COL32(255, 255, 255, 255), label);
 
-    // Right chevron '>'
     float cx = maxPos.x - 22.0f * scale;
     dl->AddLine(ImVec2(cx - 3.5f * scale, cy - 5.0f * scale), ImVec2(cx + 2.5f * scale, cy), IM_COL32(255, 255, 255, 220), 2.0f * scale);
     dl->AddLine(ImVec2(cx + 2.5f * scale, cy), ImVec2(cx - 3.5f * scale, cy + 5.0f * scale), IM_COL32(255, 255, 255, 220), 2.0f * scale);

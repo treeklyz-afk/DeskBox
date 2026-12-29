@@ -106,20 +106,28 @@ class RuntimeEngine(
         audioEnabled: Boolean,
         box64Dynarec: Boolean
     ) {
-        if (isRunning) {
-            onLog("[Runtime] Already running ($activeSessionName)")
-            return
+        // Resolve an installed desktop container cleanly if caller passed default
+        val resolvedId = if (packageManager.isInstalled(containerId)) {
+            containerId
+        } else {
+            packageManager.getInstalledDesktopId() ?: containerId
         }
-        val rootfsDir = packageManager.getInstallDir(containerId)
-        val installed = packageManager.isInstalled(containerId) && rootfsDir?.exists() == true
-        activeSessionName = if (containerId.contains("ubuntu")) "Ubuntu 24.04 • XFCE" else "Debian 12 • LXQt"
+        val rootfsDir = packageManager.getInstallDir(resolvedId)
+        val installed = packageManager.isInstalled(resolvedId) && rootfsDir?.exists() == true
+
+        // Stop any previous dangling process WITHOUT kicking user out of Desktop screen
+        activeProcess?.let { runCatching { it.destroy() } }
+        activeProcess = null
+        onVncDisconnect()
+
+        activeSessionName = if (resolvedId.contains("ubuntu")) "Ubuntu 24.04 | XFCE" else "Debian 12 | LXQt"
         isRunning = true
         acquireWakeLock()
         onSessionChanged(true, activeSessionName)
 
         onLog("========================================")
-        onLog("[Boot] Entering REAL Desktop: $activeSessionName")
-        onLog("[Boot] Resolution=$resolution | GPU=$gpuMode | Box64Dynarec=$box64Dynarec")
+        onLog("[Boot] Entering Desktop: $activeSessionName")
+        onLog("[Boot] Installed=$installed | Res=$resolution | GPU=$gpuMode | Box64=$box64Dynarec")
 
         scope.launch {
             val prootBin = File(context.applicationInfo.nativeLibraryDir, "libproot.so")
@@ -127,57 +135,73 @@ class RuntimeEngine(
             val winePackDir = packageManager.getInstallDir("wine-box64-exe")?.takeIf { it.exists() }
             val dxvkDir = packageManager.getInstallDir("dxvk-vkd3d")?.takeIf { it.exists() }
 
-            if (installed && prootBin.exists()) {
-                val realRes = if (resolution.contains("x")) resolution else "1280x720"
-                val sessionCmd = desktopCmd.ifBlank {
-                    if (containerId.contains("ubuntu")) "startxfce4" else "startlxqt"
-                }
-
-                // Start TigerVNC Xvnc on localhost:5901 (works on Snapdragon, MediaTek, Exynos, PowerVR, ALL GPUs!)
-                val bootScript = buildString {
-                    append("rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true; ")
-                    append("mkdir -p /tmp/.X11-unix /tmp/runtime-root /run/dbus; ")
-                    append("chmod 1777 /tmp /tmp/.X11-unix; chmod 700 /tmp/runtime-root; ")
-                    append("export XDG_RUNTIME_DIR=/tmp/runtime-root; ")
-                    append("export DISPLAY=:1; ")
-                    append("if command -v Xtigervnc >/dev/null 2>&1 || command -v Xvnc >/dev/null 2>&1; then ")
-                    append("VNCBIN=$(command -v Xtigervnc || command -v Xvnc); ")
-                    append("echo \"[DeskBox] Starting \$VNCBIN on :1 ($realRes)...\"; ")
-                    append("\$VNCBIN :1 -geometry $realRes -depth 24 -rfbport 5901 -SecurityTypes None -localhost yes -nolisten tcp & ")
-                    append("sleep 1.2; ")
-                    append("echo \"[DeskBox] Launching $sessionCmd...\"; ")
-                    append("if [ -x /root/.xstartup ]; then exec /root/.xstartup; else exec dbus-launch --exit-with-session $sessionCmd; fi; ")
-                    append("else ")
-                    append("echo \"[DeskBox] Xvnc missing inside rootfs. Re-download updated Debian/Ubuntu pack from Packages tab.\"; ")
-                    append("exec /bin/sh; ")
-                    append("fi")
-                }
-
-                val cmd = buildProotCommand(
-                    prootBin = prootBin.absolutePath,
-                    rootfsDir = rootfsDir!!.absolutePath,
-                    sharedDir = sharedDir.absolutePath,
-                    desktopCmd = bootScript,
-                    gpuMode = gpuMode,
-                    audioEnabled = audioEnabled,
-                    box64Dynarec = box64Dynarec,
-                    wineDir = winePackDir,
-                    dxvkDir = dxvkDir
-                )
-                onLog("[PRoot] Starting real desktop container...")
-                launchVncWatcher(5901)
-                runManagedProcess(cmd, buildRuntimeEnv(rootfsDir, gpuMode, box64Dynarec, false))
-            } else {
-                onLog("[Notice] Rootfs installed=$installed | libproot.so=${prootBin.exists()}")
-                onLog("[Hint] Download Debian 12 + LXQt (or Ubuntu 24.04 + XFCE) from Packages tab to boot the real desktop.")
+            if (!installed || rootfsDir == null) {
+                onLog("[Setup Needed] Desktop OS pack '$resolvedId' is not installed yet.")
+                onLog("[Setup Needed] Tap 'Install Pack' or return to Tools tab to download once for offline use.")
+                return@launch
             }
+            if (!prootBin.exists()) {
+                onLog("[Error] Bundled libproot.so not found in ${context.applicationInfo.nativeLibraryDir}")
+                return@launch
+            }
+
+            val realRes = if (resolution.contains("x")) resolution else "1280x720"
+            val sessionCmd = desktopCmd.ifBlank {
+                if (resolvedId.contains("ubuntu")) "startxfce4" else "startlxqt"
+            }
+
+            // Bulletproof PRoot + TigerVNC Xvnc boot script:
+            // Keeps Xvnc alive in foreground with `wait $VNC_PID` so D-Bus warnings never kill the desktop!
+            val bootScript = buildString {
+                append("rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true; ")
+                append("mkdir -p /tmp/.X11-unix /tmp/runtime-root /run/dbus /dev/shm; ")
+                append("chmod 1777 /tmp /tmp/.X11-unix /dev/shm 2>/dev/null || true; ")
+                append("chmod 700 /tmp/runtime-root 2>/dev/null || true; ")
+                append("[ -s /etc/machine-id ] || dbus-uuidgen > /etc/machine-id 2>/dev/null || echo '0123456789abcdef0123456789abcdef' > /etc/machine-id; ")
+                append("export XDG_RUNTIME_DIR=/tmp/runtime-root; ")
+                append("export LANG=C.UTF-8; ")
+                append("export DISPLAY=:1; ")
+                append("VNCBIN=\$(command -v Xtigervnc || command -v Xvnc || true); ")
+                append("if [ -z \"\$VNCBIN\" ]; then ")
+                append("  echo '[Error] Xtigervnc/Xvnc missing inside rootfs. Re-install pack from Tools tab.'; ")
+                append("  exit 127; ")
+                append("fi; ")
+                append("echo \"[DeskBox] Starting \$VNCBIN :1 ($realRes)...\"; ")
+                append("\$VNCBIN :1 -geometry $realRes -depth 24 -rfbport 5901 -SecurityTypes None -localhost=yes -nolisten tcp -pn & ")
+                append("VNC_PID=\$!; ")
+                append("sleep 1.4; ")
+                append("command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#10244a' 2>/dev/null || true; ")
+                append("echo \"[DeskBox] Starting desktop session: $sessionCmd...\"; ")
+                append("if command -v dbus-launch >/dev/null 2>&1; then ")
+                append("  (dbus-launch --exit-with-session $sessionCmd || openbox || xterm) & ")
+                append("else ")
+                append("  ($sessionCmd || openbox || xterm) & ")
+                append("fi; ")
+                append("echo \"[DeskBox] Xvnc ready (PID \$VNC_PID). Streaming to screen...\"; ")
+                append("wait \$VNC_PID")
+            }
+
+            val cmd = buildProotCommand(
+                prootBin = prootBin.absolutePath,
+                rootfsDir = rootfsDir.absolutePath,
+                sharedDir = sharedDir.absolutePath,
+                desktopCmd = bootScript,
+                gpuMode = gpuMode,
+                audioEnabled = audioEnabled,
+                box64Dynarec = box64Dynarec,
+                wineDir = winePackDir,
+                dxvkDir = dxvkDir
+            )
+            onLog("[PRoot] Booting $resolvedId (offline local rootfs)...")
+            launchVncWatcher(5901)
+            runManagedProcess(cmd, buildRuntimeEnv(rootfsDir, gpuMode, box64Dynarec, false))
         }
     }
 
     private fun launchVncWatcher(port: Int) {
         scope.launch {
-            onLog("[Display] Waiting for desktop framebuffer on 127.0.0.1:$port...")
-            for (i in 1..45) {
+            onLog("[Display] Connecting to framebuffer 127.0.0.1:$port...")
+            for (i in 1..60) {
                 if (!isRunning) return@launch
                 val open = runCatching {
                     Socket().use { sock ->
@@ -186,21 +210,22 @@ class RuntimeEngine(
                     }
                 }.getOrDefault(false)
                 if (open) {
-                    onLog("[Display] Connected! Streaming REAL desktop into OpenGL ES 3.0 texture.")
+                    onLog("[Display] Live Desktop connected! Enjoy full desktop mode.")
                     onVncConnect("127.0.0.1", port)
                     return@launch
                 }
-                delay(500L)
+                delay(450L)
             }
-            onLog("[Display] Framebuffer did not start yet — check terminal logs above.")
+            onLog("[Display] Xvnc did not open port $port yet. Check logs or tap Retry Boot.")
         }
     }
 
     fun launchExe(entry: ExeAppEntry, gpuMode: String, audioEnabled: Boolean) {
-        if (isRunning) {
-            stopSession()
-        }
-        activeSessionName = "Wine • ${entry.name}.exe"
+        activeProcess?.let { runCatching { it.destroy() } }
+        activeProcess = null
+        onVncDisconnect()
+
+        activeSessionName = "Wine | ${entry.name}.exe"
         isRunning = true
         acquireWakeLock()
         onSessionChanged(true, activeSessionName)
@@ -208,9 +233,8 @@ class RuntimeEngine(
         scope.launch {
             val prootBin = File(context.applicationInfo.nativeLibraryDir, "libproot.so")
             val winePackDir = packageManager.getInstallDir("wine-box64-exe")
-            val rootfsDir = listOf("debian12-lxqt", "ubuntu24-xfce")
-                .firstOrNull { packageManager.isInstalled(it) }
-                ?.let { packageManager.getInstallDir(it) }
+            val rootfsId = packageManager.getInstalledDesktopId()
+            val rootfsDir = rootfsId?.let { packageManager.getInstallDir(it) }
             val hasWine = packageManager.isInstalled("wine-box64-exe") && winePackDir?.exists() == true
             val sharedDir = File(Environment.getExternalStorageDirectory(), "DeskBox").apply { mkdirs() }
             val dxvkDir = packageManager.getInstallDir("dxvk-vkd3d")?.takeIf { it.exists() }
@@ -219,11 +243,15 @@ class RuntimeEngine(
                 val wineEntry = findWineBinary(winePackDir!!)
                 val exeLaunch = buildString {
                     append("rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true; ")
-                    append("mkdir -p /tmp/.X11-unix /tmp/runtime-root; chmod 1777 /tmp /tmp/.X11-unix; ")
+                    append("mkdir -p /tmp/.X11-unix /tmp/runtime-root /dev/shm; ")
+                    append("chmod 1777 /tmp /tmp/.X11-unix /dev/shm 2>/dev/null || true; ")
                     append("export DISPLAY=:1; export WINEPREFIX=/root/.wine; ")
-                    append("VNCBIN=$(command -v Xtigervnc || command -v Xvnc); ")
-                    append("if [ -n \"\$VNCBIN\" ]; then \$VNCBIN :1 -geometry 1280x720 -depth 24 -rfbport 5901 -SecurityTypes None -localhost yes -nolisten tcp & sleep 1; fi; ")
-                    append("exec /opt/deskbox/bin/libbox64.so \"$wineEntry\" \"${entry.exePath}\" ${entry.args}")
+                    append("VNCBIN=\$(command -v Xtigervnc || command -v Xvnc || true); ")
+                    append("if [ -n \"\$VNCBIN\" ]; then \$VNCBIN :1 -geometry 1280x720 -depth 24 -rfbport 5901 -SecurityTypes None -localhost=yes -nolisten tcp -pn & VNC_PID=\$!; sleep 1.2; fi; ")
+                    append("command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#10244a' 2>/dev/null || true; ")
+                    append("command -v openbox >/dev/null 2>&1 && openbox & ")
+                    append("/opt/deskbox/bin/libbox64.so \"$wineEntry\" \"${entry.exePath}\" ${entry.args} & ")
+                    append("[ -n \"\${VNC_PID:-}\" ] && wait \$VNC_PID || wait")
                 }
                 val cmd = buildProotCommand(
                     prootBin = prootBin.absolutePath,
@@ -240,7 +268,7 @@ class RuntimeEngine(
                 launchVncWatcher(5901)
                 runManagedProcess(cmd, buildRuntimeEnv(rootfsDir, gpuMode, entry.box64Dynarec, entry.dxvkEnabled))
             } else {
-                onLog("[Hint] Install a Linux Desktop pack + 'Wine + Box64 (.exe Support Pack)' to run .exe apps.")
+                onLog("[Setup Needed] Install a Desktop OS pack + Wine + Box64 pack in Tools tab to run .exe apps.")
             }
         }
     }
@@ -263,9 +291,7 @@ class RuntimeEngine(
             onLog("$ $command")
             val prootBin = File(context.applicationInfo.nativeLibraryDir, "libproot.so")
             val box64Bin = File(context.applicationInfo.nativeLibraryDir, "libbox64.so")
-            val rootfsDir = listOf("debian12-lxqt", "ubuntu24-xfce")
-                .firstOrNull { packageManager.isInstalled(it) }
-                ?.let { packageManager.getInstallDir(it) }
+            val rootfsDir = packageManager.getInstalledDesktopId()?.let { packageManager.getInstallDir(it) }
             val sharedDir = File(Environment.getExternalStorageDirectory(), "DeskBox").apply { mkdirs() }
 
             runCatching {
@@ -315,7 +341,7 @@ class RuntimeEngine(
         }
         releaseWakeLock()
         if (isRunning) {
-            onLog("[Runtime] Closed session: $activeSessionName")
+            onLog("[Runtime] Returned to Home UI from: $activeSessionName")
         }
         isRunning = false
         activeSessionName = ""
@@ -326,7 +352,7 @@ class RuntimeEngine(
         runCatching {
             if (wakeLock == null) {
                 val pm = context.getSystemService(Context.POWER_SERVICE) as? AndroidPowerManager
-                wakeLock = pm?.newWakeLock(AndroidPowerManager.PARTIAL_WAKE_LOCK, "DeskBox::Session")
+                wakeLock = pm?.newWakeLock(AndroidPowerManager.PARTIAL_WAKE_LOCK, "ZXDesktop::Session")
             }
             if (wakeLock?.isHeld != true) wakeLock?.acquire(60 * 60 * 1000L)
         }
@@ -348,6 +374,7 @@ class RuntimeEngine(
         dxvkDir: File? = null
     ): List<String> {
         val nativeLibDir = context.applicationInfo.nativeLibraryDir
+        val shmDir = File(context.cacheDir, "shm").apply { mkdirs() }.absolutePath
         val envInit = buildString {
             append("export HOME=/root; ")
             append("export PATH=/opt/deskbox/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ")
@@ -371,6 +398,7 @@ class RuntimeEngine(
             "-b", "/dev",
             "-b", "/proc",
             "-b", "/sys",
+            "-b", "$shmDir:/dev/shm",
             "-b", "$nativeLibDir:/opt/deskbox/bin",
             "-b", "$sharedDir:/root/Shared_SDCard"
         )
@@ -399,7 +427,6 @@ class RuntimeEngine(
         return buildMap {
             put("LD_LIBRARY_PATH", nativeLibDir)
             put("PROOT_TMP_DIR", File(context.cacheDir, "proot_tmp").apply { mkdirs() }.absolutePath)
-            // Crucial for broad compatibility across MediaTek/Exynos/Unisoc/custom Android kernels
             put("PROOT_NO_SECCOMP", "1")
             if (loader.exists()) {
                 put("PROOT_LOADER", loader.absolutePath)
@@ -425,18 +452,15 @@ class RuntimeEngine(
                 }
             }
             val exitCode = proc.waitFor()
-            onLog("[Runtime] Process exited with code $exitCode")
+            onLog("[Runtime] PRoot exited (code $exitCode). Tap Retry Boot or Exit.")
         }.onFailure { err ->
             onLog("[Runtime Error] ${err.message}")
         }.also {
             activeProcess = null
             releaseWakeLock()
             onVncDisconnect()
-            if (isRunning) {
-                isRunning = false
-                activeSessionName = ""
-                onSessionChanged(false, "")
-            }
+            // IMPORTANT: Do NOT auto-close sessionRunning back to Home UI!
+            // Keep user inside the Landscape Desktop screen so they see exact logs / Retry Boot button!
         }
     }
 

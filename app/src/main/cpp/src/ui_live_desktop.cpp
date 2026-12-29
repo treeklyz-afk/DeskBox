@@ -40,26 +40,50 @@ void RenderLiveDesktop(AppState& state) {
         bg->AddTriangleFilled(m1[0], m1[1], m1[2], IM_COL32(16, 24, 58, 175));
         bg->AddTriangleFilled(m2[0], m2[1], m2[2], IM_COL32(12, 20, 48, 205));
 
-        const float cardW = (fw * 0.56f > 460.0f * s) ? 460.0f * s : fw * 0.56f;
-        const float cardH = 178.0f * s;
-        ImGui::SetNextWindowPos(ImVec2((fw - cardW) * 0.5f, (fh - cardH) * 0.46f), ImGuiCond_Always);
+        const float cardW = (fw * 0.68f > 540.0f * s) ? 540.0f * s : fw * 0.68f;
+        const float cardH = 238.0f * s;
+        ImGui::SetNextWindowPos(ImVec2((fw - cardW) * 0.5f, (fh - cardH) * 0.48f), ImGuiCond_Always);
         ImGui::SetNextWindowSize(ImVec2(cardW, cardH), ImGuiCond_Always);
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.08f, 0.16f, 0.88f));
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.08f, 0.16f, 0.92f));
         ImGui::PushStyleColor(ImGuiCol_Border, p.accent);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
         ImGui::Begin("##booting_desktop", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
         ImGui::SetWindowFontScale(1.16f);
-        ImGui::TextColored(p.accent, "Starting %s...", state.sessionName.c_str());
+        ImGui::TextColored(p.accent, "Desktop: %s", state.sessionName.c_str());
         ImGui::SetWindowFontScale(1.0f);
         std::string st = vnc.StatusText();
         ImGui::TextColored(p.textMuted, "Display: %s", st.c_str());
         ImGui::Separator();
 
-        int start = (state.logs.size() > 4) ? static_cast<int>(state.logs.size() - 4) : 0;
+        ImGui::BeginChild("##boot_log_scroll", ImVec2(0, 108.0f * s), false);
+        int start = (state.logs.size() > 8) ? static_cast<int>(state.logs.size() - 8) : 0;
         for (int i = start; i < static_cast<int>(state.logs.size()); ++i) {
             ImGui::TextWrapped("%s", state.logs[i].c_str());
         }
+        ImGui::EndChild();
+
+        ImGui::Dummy(ImVec2(0, 4.0f * s));
+        float bw = (ImGui::GetContentRegionAvail().x - 16.0f * s) / 3.0f;
+        if (ImGui::Button("Retry Boot", ImVec2(bw, 34.0f * s))) {
+            std::string cmd = std::string("LAUNCH_DESKTOP|debian12-lxqt|startlxqt|") +
+                              GetResolutionLabel(state.settings.resolutionIdx) + "|" +
+                              GetGpuModeLabel(state.settings.gpuModeIdx) + "|" +
+                              (state.settings.audioEnabled ? "1" : "0") + "|" +
+                              (state.settings.box64Dynarec ? "1" : "0");
+            state.PushAction(cmd);
+        }
+        ImGui::SameLine(0, 8.0f * s);
+        if (ImGui::Button("Open Tools", ImVec2(bw, 34.0f * s))) {
+            state.PushAction("STOP_SESSION");
+            state.activeTab = Tab::Tools;
+        }
+        ImGui::SameLine(0, 8.0f * s);
+        ImGui::PushStyleColor(ImGuiCol_Button, p.danger);
+        if (ImGui::Button("Exit Home", ImVec2(bw, 34.0f * s))) {
+            state.PushAction("STOP_SESSION");
+        }
+        ImGui::PopStyleColor();
         ImGui::End();
         ImGui::PopStyleVar();
         ImGui::PopStyleColor(2);
