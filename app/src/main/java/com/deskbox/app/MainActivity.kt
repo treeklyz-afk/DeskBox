@@ -135,7 +135,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pushCoreStatus() {
-        val hasProot = runtimeEngine.hasBundledBinary("libproot.so")
+        val hasProot = runtimeEngine.hasBundledBinary("libproot.so") &&
+            runtimeEngine.hasBundledBinary("libtalloc.so")
         val hasBox64 = runtimeEngine.hasBundledBinary("libbox64.so")
         val hasX11 = runtimeEngine.hasBundledBinary("libXlorie.so") || runtimeEngine.hasBundledBinary("libx11bridge.so")
         val hasAudio = true // AAudio/Oboe & Pulse bridge configured at runtime

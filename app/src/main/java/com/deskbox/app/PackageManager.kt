@@ -38,7 +38,9 @@ class PackageManager(
     private val lock = Any()
 
     companion object {
-        const val REMOTE_MANIFEST_URL =
+        const val RELEASE_MANIFEST_URL =
+            "https://github.com/treeklyz-afk/DeskBox/releases/download/packs-v1/packages-manifest.json"
+        const val FALLBACK_MANIFEST_URL =
             "https://raw.githubusercontent.com/treeklyz-afk/DeskBox/main/manifests/packages-manifest.json"
     }
 
@@ -51,20 +53,22 @@ class PackageManager(
 
     fun refreshRemoteManifest() {
         scope.launch {
-            onLog("[Packages] Refreshing manifest from GitHub...")
-            runCatching {
-                val req = Request.Builder().url(REMOTE_MANIFEST_URL).build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        onLog("[Packages] Manifest refresh HTTP ${resp.code} (keeping local catalog)")
-                        return@launch
+            onLog("[Packages] Refreshing live manifest from GitHub Releases...")
+            val urls = listOf(RELEASE_MANIFEST_URL, FALLBACK_MANIFEST_URL)
+            for (url in urls) {
+                val ok = runCatching {
+                    val req = Request.Builder().url(url).build()
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@runCatching false
+                        val body = resp.body?.string() ?: return@runCatching false
+                        val label = if (url == RELEASE_MANIFEST_URL) "release packs-v1" else "github main"
+                        parseAndApplyManifest(body, label)
+                        true
                     }
-                    val body = resp.body?.string() ?: return@launch
-                    parseAndApplyManifest(body, "remote")
-                }
-            }.onFailure { err ->
-                onLog("[Packages] Offline or manifest unreachable: ${err.message}")
+                }.getOrDefault(false)
+                if (ok) return@launch
             }
+            onLog("[Packages] Offline or release manifest unavailable (keeping local catalog)")
         }
     }
 

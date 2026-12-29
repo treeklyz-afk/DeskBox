@@ -1,36 +1,222 @@
-name: Publish Runtime Packs (Optional)
+name: Build & Publish Real Online Packs
 
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "GitHub Release tag for online runtime packs"
+        description: "GitHub Release tag for online packs"
         required: true
         default: "packs-v1"
+      build_debian_lxqt:
+        description: "Build real Debian 12 + LXQt ARM64 rootfs"
+        type: boolean
+        default: true
+      build_ubuntu_xfce:
+        description: "Build real Ubuntu 24.04 + XFCE ARM64 rootfs"
+        type: boolean
+        default: true
+      fetch_wine_gpu:
+        description: "Fetch real Wine amd64, DXVK, Turnip & VirGL packs"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
 
 jobs:
-  build-base-packs:
+  build-rootfs-packs:
+    name: Build Real ARM64 Packs
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download Ubuntu Base 24.04 ARM64 & prepare pack metadata
+      - name: Free extra runner disk space
         run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost 2>/dev/null || true
+          df -h
+
+      - name: Set up QEMU (arm64 emulation on x86_64 runner)
+        if: inputs.build_debian_lxqt || inputs.build_ubuntu_xfce
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Install packing tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xz-utils jq curl dpkg python3
+
+      - name: Build Debian 12 + LXQt ARM64 Rootfs
+        if: inputs.build_debian_lxqt
+        run: |
+          set -euo pipefail
           mkdir -p packs
-          curl -fL "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04-base-arm64.tar.gz" -o packs/ubuntu24-base-arm64.tar.gz || true
+          docker rm -f deb-lxqt-build 2>/dev/null || true
+          docker run --name deb-lxqt-build --platform linux/arm64 arm64v8/debian:bookworm bash -c '
+            set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install -y --no-install-recommends \
+              lxqt-core qterminal pcmanfm-qt openbox xorg xserver-xorg-core \
+              dbus-x11 mesa-utils xterm curl wget ca-certificates nano \
+              fonts-dejavu-core locales sudo procps
+            apt-get clean
+            rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+            mkdir -p /root/Shared_SDCard /opt/deskbox/bin /opt/wine
+            echo "nameserver 8.8.8.8" > /etc/resolv.conf
+            echo "nameserver 1.1.1.1" >> /etc/resolv.conf
+          '
+          docker export deb-lxqt-build | xz -T0 -6 > packs/debian12-lxqt-arm64.tar.xz
+          docker rm -f deb-lxqt-build
+          ls -lh packs/debian12-lxqt-arm64.tar.xz
+
+      - name: Build Ubuntu 24.04 + XFCE4 ARM64 Rootfs
+        if: inputs.build_ubuntu_xfce
+        run: |
+          set -euo pipefail
+          mkdir -p packs
+          docker rm -f ubu-xfce-build 2>/dev/null || true
+          docker run --name ubu-xfce-build --platform linux/arm64 arm64v8/ubuntu:24.04 bash -c '
+            set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install -y --no-install-recommends \
+              xfce4 xfce4-terminal thunar dbus-x11 mesa-utils xterm \
+              curl wget ca-certificates nano fonts-dejavu-core locales sudo procps
+            apt-get clean
+            rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+            mkdir -p /root/Shared_SDCard /opt/deskbox/bin /opt/wine
+            echo "nameserver 8.8.8.8" > /etc/resolv.conf
+            echo "nameserver 1.1.1.1" >> /etc/resolv.conf
+          '
+          docker export ubu-xfce-build | xz -T0 -6 > packs/ubuntu24-xfce-arm64.tar.xz
+          docker rm -f ubu-xfce-build
+          ls -lh packs/ubuntu24-xfce-arm64.tar.xz
+
+      - name: Fetch Real Wine 11.23 amd64, DXVK 3.2.1, Turnip v25.1 & VirGL
+        if: inputs.fetch_wine_gpu
+        run: |
+          set -euo pipefail
+          mkdir -p packs /tmp/dl
+
+          # 1. Real official Kron4ek Wine 11.23 amd64 (runs under Box64!)
+          curl -fSL "https://github.com/Kron4ek/Wine-Builds/releases/download/11.23/wine-11.23-amd64.tar.xz" \
+            -o packs/wine-box64-arm64.tar.xz
+
+          # 2. Real official DXVK v3.2.1 DirectX->Vulkan (repack tar.gz -> tar.xz)
+          curl -fSL "https://github.com/doitsujin/dxvk/releases/download/v3.2.1/dxvk-3.2.1.tar.gz" \
+            -o /tmp/dl/dxvk.tar.gz
+          mkdir -p /tmp/dl/dxvk_out
+          tar -xzf /tmp/dl/dxvk.tar.gz -C /tmp/dl/dxvk_out
+          tar -cJf packs/dxvk-vkd3d.tar.xz -C /tmp/dl/dxvk_out .
+
+          # 3. Real official Winlator Mesa Turnip Vulkan (Snapdragon Adreno)
+          curl -fSL "https://github.com/K11MCH1/WinlatorTurnipDrivers/releases/download/winlator_v25.1_r2/libvulkan_freedreno.so" \
+            -o /tmp/dl/libvulkan_freedreno.so
+          mkdir -p /tmp/dl/turnip_out/lib
+          cp /tmp/dl/libvulkan_freedreno.so /tmp/dl/turnip_out/lib/
+          tar -cJf packs/mesa-turnip-arm64.tar.xz -C /tmp/dl/turnip_out .
+
+          # 4. Real official Termux virglrenderer-android (Universal Mali/PowerVR/All)
+          REPO_BASE="https://packages-cf.termux.dev/apt/termux-main"
+          curl -fSL "${REPO_BASE}/dists/stable/main/binary-aarch64/Packages" -o /tmp/dl/Packages
+          VIRGL_REL="$(awk '
+            $0 == "Package: virglrenderer-android" { found=1; next }
+            found && /^Filename: / { print $2; exit }
+            found && /^$/ { found=0 }
+          ' /tmp/dl/Packages)"
+          if [ -n "$VIRGL_REL" ]; then
+            curl -fSL "${REPO_BASE}/${VIRGL_REL}" -o /tmp/dl/virgl.deb
+            mkdir -p /tmp/dl/virgl_out
+            dpkg-deb -x /tmp/dl/virgl.deb /tmp/dl/virgl_out
+            tar -cJf packs/virgl-universal-arm64.tar.xz -C /tmp/dl/virgl_out .
+          else
+            echo "WARNING: virglrenderer-android not found in Termux index"
+          fi
+
           ls -lh packs/
 
-      - name: Create/Update packs release if files exist
+      - name: Generate real packages-manifest.json with exact sizes & SHA-256 checksums
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          from datetime import date
+
+          tag = "${{ inputs.release_tag }}"
+          base_url = f"https://github.com/treeklyz-afk/DeskBox/releases/download/{tag}"
+
+          def meta(filename, fallback_mb):
+              path = os.path.join("packs", filename)
+              if not os.path.exists(path):
+                  return fallback_mb, ""
+              size_mb = max(1, round(os.path.getsize(path) / (1024 * 1024)))
+              h = hashlib.sha256()
+              with open(path, "rb") as f:
+                  for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                      h.update(chunk)
+              return size_mb, h.hexdigest()
+
+          specs = [
+              ("debian12-lxqt", "Debian 12 + LXQt Desktop", "desktop",
+               "Real ARM64 Debian 12 Bookworm + LXQt Desktop (Box64 ready).", "12.8",
+               "debian12-lxqt-arm64.tar.xz", 280, True, "containers/debian12-lxqt", "startlxqt"),
+              ("ubuntu24-xfce", "Ubuntu 24.04 + XFCE Desktop", "desktop",
+               "Real ARM64 Ubuntu 24.04 Noble + XFCE4 Desktop environment.", "24.04",
+               "ubuntu24-xfce-arm64.tar.xz", 520, False, "containers/ubuntu24-xfce", "startxfce4"),
+              ("wine-box64-exe", "Wine + Box64 (.exe Support Pack)", "windows",
+               "Official Kron4ek Wine 11.23 amd64 — runs Windows .exe apps via Box64.", "11.23",
+               "wine-box64-arm64.tar.xz", 95, True, "runtimes/wine-box64", "wine64 explorer"),
+              ("mesa-turnip", "Mesa Turnip Vulkan (Snapdragon)", "gpu",
+               "Official Winlator Turnip v25.1.0-R2 Vulkan driver for Adreno GPUs.", "25.1.0-R2",
+               "mesa-turnip-arm64.tar.xz", 4, False, "drivers/turnip", ""),
+              ("virgl-universal", "VirGL Universal Driver (Mali/All)", "gpu",
+               "Termux virglrenderer-android OpenGL bridge for Mali, PowerVR & all GPUs.", "1.0",
+               "virgl-universal-arm64.tar.xz", 6, True, "drivers/virgl", ""),
+              ("dxvk-vkd3d", "DXVK 3.2.1 (DirectX -> Vulkan)", "windows",
+               "Official DXVK 3.2.1 translating DirectX 8/9/10/11 to Vulkan.", "3.2.1",
+               "dxvk-vkd3d.tar.xz", 12, False, "drivers/dxvk", ""),
+          ]
+
+          pkgs = []
+          for pid, name, cat, desc, ver, fname, fmb, rec, subdir, cmd in specs:
+              sz, sha = meta(fname, fmb)
+              pkgs.append({
+                  "id": pid,
+                  "name": name,
+                  "category": cat,
+                  "description": desc,
+                  "version": ver,
+                  "size_mb": sz,
+                  "archive_type": "tar.xz",
+                  "sha256": sha,
+                  "url": f"{base_url}/{fname}",
+                  "recommended": rec,
+                  "install_subdir": subdir,
+                  "desktop_cmd": cmd
+              })
+
+          manifest = {
+              "schema_version": 1,
+              "updated_at": date.today().isoformat(),
+              "repo": "treeklyz-afk/DeskBox",
+              "release_tag": tag,
+              "packages": pkgs
+          }
+
+          with open("packs/packages-manifest.json", "w") as out:
+              json.dump(manifest, out, indent=2)
+          print(json.dumps(manifest, indent=2))
+          PY
+
+      - name: Upload all real packs & manifest to GitHub Release (${{ inputs.release_tag }})
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ -n "$(ls -A packs 2>/dev/null)" ]; then
-            gh release view "${{ inputs.release_tag }}" || gh release create "${{ inputs.release_tag }}" --title "DeskBox Online Packs (${{ inputs.release_tag }})" --notes "Online rootfs & runtime packs for DeskBox Android."
-            gh release upload "${{ inputs.release_tag }}" packs/* --clobber
-          else
-            echo "No pack files produced; upload custom rootfs/wine/turnip .tar.xz assets directly to release ${{ inputs.release_tag }}."
-          fi
+          TAG="${{ inputs.release_tag }}"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "DeskBox Online Packs ($TAG)" \
+              --notes "Real ARM64 Linux Desktops (Debian 12 LXQt, Ubuntu 24.04 XFCE), Wine 11.23 amd64, DXVK 3.2.1, Mesa Turnip v25.1, and VirGL Universal packs with SHA-256 checksums."
+          gh release upload "$TAG" packs/* --clobber

@@ -1,0 +1,146 @@
+name: Build Native Core Runtime (Box64 + PRoot)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "GitHub Release tag for bundled ARM64 core runtime"
+        required: true
+        default: "core-runtime-v1"
+      box64_ref:
+        description: "ptitSeb/box64 tag or branch"
+        required: true
+        default: "v0.4.4"
+
+permissions:
+  contents: write
+
+jobs:
+  build-core-runtime:
+    name: Build Real ARM64 Box64 & PRoot
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build python3 patchelf \
+            binutils-aarch64-linux-gnu dpkg curl jq xz-utils file
+
+      - name: Install Android NDK 26.3.11579264 & CMake 3.22.1
+        run: |
+          SDK_BIN="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDK_BIN" ]; then
+            SDK_BIN="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -name sdkmanager -type f | head -n1)"
+          fi
+          yes | "$SDK_BIN" --licenses > /dev/null || true
+          "$SDK_BIN" --install "ndk;26.3.11579264" "cmake;3.22.1"
+
+      - name: Cross-compile Box64 (${{ inputs.box64_ref }}) for Android arm64-v8a
+        run: |
+          set -euo pipefail
+          NDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/26.3.11579264"
+          git clone --depth 1 --branch "${{ inputs.box64_ref }}" https://github.com/ptitSeb/box64.git /tmp/box64
+          mkdir -p /tmp/box64/build out/jniLibs/arm64-v8a
+          cmake -S /tmp/box64 -B /tmp/box64/build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${NDK_DIR}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-26 \
+            -DANDROID=ON \
+            -DARM64=1 \
+            -DARM_DYNAREC=ON \
+            -DNOGIT=1 \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/box64/build -j"$(nproc)"
+          cp /tmp/box64/build/box64 out/jniLibs/arm64-v8a/libbox64.so
+          "${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" out/jniLibs/arm64-v8a/libbox64.so || true
+          file out/jniLibs/arm64-v8a/libbox64.so
+
+      - name: Fetch & patch real Termux aarch64 PRoot, libtalloc & libandroid-shmem
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/termux_debs /tmp/termux_ext
+          REPO_BASE="https://packages-cf.termux.dev/apt/termux-main"
+          curl -fSL "${REPO_BASE}/dists/stable/main/binary-aarch64/Packages" -o /tmp/termux_debs/Packages
+
+          fetch_deb() {
+            local pkg="$1"
+            local rel
+            rel="$(awk -v p="$pkg" '
+              $0 == "Package: " p { found=1; next }
+              found && /^Filename: / { print $2; exit }
+              found && /^$/ { found=0 }
+            ' /tmp/termux_debs/Packages)"
+            if [ -z "$rel" ]; then
+              echo "ERROR: package $pkg not found in Termux index"
+              exit 1
+            fi
+            echo "Downloading $pkg -> $rel"
+            curl -fSL "${REPO_BASE}/${rel}" -o "/tmp/termux_debs/${pkg}.deb"
+            dpkg-deb -x "/tmp/termux_debs/${pkg}.deb" /tmp/termux_ext
+          }
+
+          fetch_deb "proot"
+          fetch_deb "libtalloc"
+          fetch_deb "libandroid-shmem"
+
+          PREFIX="/tmp/termux_ext/data/data/com.termux/files/usr"
+          OUT="out/jniLibs/arm64-v8a"
+          mkdir -p "$OUT"
+
+          cp "${PREFIX}/bin/proot" "${OUT}/libproot.so"
+          if [ -f "${PREFIX}/libexec/proot/loader" ]; then
+            cp "${PREFIX}/libexec/proot/loader" "${OUT}/libproot_loader.so"
+          fi
+          cp "$(readlink -f ${PREFIX}/lib/libtalloc.so.2 || readlink -f ${PREFIX}/lib/libtalloc.so)" "${OUT}/libtalloc.so"
+          cp "$(readlink -f ${PREFIX}/lib/libandroid-shmem.so)" "${OUT}/libandroid_shmem.so"
+
+          # Rewrite SONAME/NEEDED & RPATH so libproot.so runs cleanly inside com.deskbox.app without Termux
+          patchelf --set-soname libtalloc.so "${OUT}/libtalloc.so"
+          patchelf --set-soname libandroid_shmem.so "${OUT}/libandroid_shmem.so"
+          patchelf --replace-needed libtalloc.so.2 libtalloc.so "${OUT}/libproot.so" || true
+          patchelf --replace-needed libandroid-shmem.so libandroid_shmem.so "${OUT}/libproot.so" || true
+          patchelf --set-rpath '$ORIGIN' "${OUT}/libproot.so"
+          patchelf --set-rpath '$ORIGIN' "${OUT}/libtalloc.so" || true
+          patchelf --set-rpath '$ORIGIN' "${OUT}/libandroid_shmem.so" || true
+
+          chmod +x "${OUT}"/*.so
+          ls -lh "${OUT}"
+          file "${OUT}"/*.so
+
+          echo "=== DT_NEEDED check for libproot.so ==="
+          aarch64-linux-gnu-readelf -d "${OUT}/libproot.so" | grep -E "NEEDED|RPATH|RUNPATH" || true
+          echo "=== DT_NEEDED check for libbox64.so ==="
+          aarch64-linux-gnu-readelf -d "${OUT}/libbox64.so" | grep -E "NEEDED|RPATH|RUNPATH" || true
+
+      - name: Package core runtime archive & SHA256
+        run: |
+          cd out
+          tar -cJf ../deskbox-core-arm64.tar.xz jniLibs
+          cd ..
+          sha256sum deskbox-core-arm64.tar.xz out/jniLibs/arm64-v8a/*.so | tee SHA256SUMS.txt
+          ls -lh deskbox-core-arm64.tar.xz out/jniLibs/arm64-v8a/
+
+      - name: Upload Core Runtime Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: deskbox-core-arm64-jniLibs
+          path: |
+            out/jniLibs/arm64-v8a/*.so
+            deskbox-core-arm64.tar.xz
+            SHA256SUMS.txt
+          retention-days: 30
+
+      - name: Publish Core Runtime to GitHub Release (${{ inputs.release_tag }})
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "DeskBox Native Core Runtime ($TAG)" \
+              --notes "Real cross-compiled ARM64 Box64 (${{ inputs.box64_ref }}) + patched Termux PRoot + libtalloc + libandroid_shmem for DeskBox."
+          gh release upload "$TAG" out/jniLibs/arm64-v8a/*.so deskbox-core-arm64.tar.xz SHA256SUMS.txt --clobber
