@@ -126,6 +126,50 @@ Java_com_deskbox_app_NativeBridge_nativeDisconnectVnc(JNIEnv*, jobject) {
 }
 
 JNIEXPORT void JNICALL
+Java_com_deskbox_app_NativeBridge_nativePinchEvent(
+    JNIEnv*, jobject, jint action, jfloat dist, jfloat midX, jfloat midY) {
+    auto& state = deskbox::GetAppState();
+    if (!state.initialized || !state.sessionRunning) return;
+    auto& vnc = deskbox::GetVncClient();
+    if (!vnc.IsConnected()) return;
+
+    if (action == 5 && dist > 10.0f) { // ACTION_POINTER_DOWN
+        state.pinchActive = true;
+        state.pinchStartDist = dist;
+        state.pinchStartZoom = state.vncZoom;
+        state.pinchLastMidX = midX;
+        state.pinchLastMidY = midY;
+    } else if (action == 2 && state.pinchActive && dist > 10.0f && state.pinchStartDist > 10.0f) { // ACTION_MOVE
+        float scaleFactor = dist / state.pinchStartDist;
+        float newZoom = state.pinchStartZoom * scaleFactor;
+        if (newZoom < 1.0f) newZoom = 1.0f;
+        if (newZoom > 3.0f) newZoom = 3.0f;
+        state.vncZoom = newZoom;
+        state.vncPanX += (midX - state.pinchLastMidX);
+        state.vncPanY += (midY - state.pinchLastMidY);
+        state.pinchLastMidX = midX;
+        state.pinchLastMidY = midY;
+        state.ClampVncPan(vnc.FrameWidth(), vnc.FrameHeight());
+    } else if (action == 1 || action == 3 || action == 6) { // UP / CANCEL / POINTER_UP
+        state.pinchActive = false;
+        if (state.vncZoom <= 1.02f) {
+            state.vncZoom = 1.0f;
+            state.vncPanX = 0.0f;
+            state.vncPanY = 0.0f;
+        }
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_deskbox_app_NativeBridge_nativeUpdateBootProgress(
+    JNIEnv* env, jobject, jfloat progress, jstring stage) {
+    auto& state = deskbox::GetAppState();
+    std::lock_guard<std::recursive_mutex> lock(state.mtx);
+    state.bootProgress = progress;
+    state.bootStage = JStr(env, stage);
+}
+
+JNIEXPORT void JNICALL
 Java_com_deskbox_app_NativeBridge_nativeTouchEvent(
     JNIEnv*, jobject, jint action, jfloat x, jfloat y, jint, jint pointerCount) {
     auto& state = deskbox::GetAppState();
@@ -142,6 +186,7 @@ Java_com_deskbox_app_NativeBridge_nativeTouchEvent(
 
     // Ultra-responsive touch & mouse input directly to real Linux X11/Xvnc desktop
     if (state.sessionRunning && !io.WantCaptureMouse) {
+        if (state.pinchActive) return;
         auto& vnc = deskbox::GetVncClient();
         if (!vnc.IsConnected()) return;
         const int vw = vnc.FrameWidth();

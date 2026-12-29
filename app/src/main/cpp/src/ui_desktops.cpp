@@ -94,10 +94,14 @@ void RenderDesktopsTab(AppState& state, float contentHeight) {
     ImGui::TextColored(theme::TextMuted(), "One full Linux desktop - runs 100%% offline after setup!");
 
     ImGui::Dummy(ImVec2(0, 8.0f * s));
-    RenderDesktopCard(state, "##card_ubu", "ubuntu24-xfce", "Ubuntu 24.04 LTS | XFCE4 Full", "startxfce4", s);
+    if (FindPkg(state, "zx-desktop-bundle") != nullptr) {
+        RenderDesktopCard(state, "##card_bundle", "zx-desktop-bundle", "ZX Ubuntu All-In-One Pack", "startxfce4", s);
+    } else {
+        RenderDesktopCard(state, "##card_ubu", "ubuntu24-xfce", "Ubuntu 24.04 LTS | XFCE4 Full", "startxfce4", s);
+    }
     ImGui::Dummy(ImVec2(0, 6.0f * s));
     ImGui::PushTextWrapPos(ImGui::GetContentRegionAvail().x);
-    ImGui::TextColored(theme::Emerald(), "Internet is only needed for web browsing or installing new apps. Ubuntu, terminal, files, dev tools & installed apps/games work offline.");
+    ImGui::TextColored(theme::Emerald(), "1-time setup -> runs 100%% OFFLINE even with Airplane Mode ON! Pinch with 2 fingers to zoom in/out.");
     ImGui::PopTextWrapPos();
 
     ImGui::Dummy(ImVec2(0, 12.0f * s));

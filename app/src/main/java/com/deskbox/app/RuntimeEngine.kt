@@ -1,6 +1,7 @@
 package com.deskbox.app
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Environment
 import android.os.PowerManager as AndroidPowerManager
@@ -25,6 +26,7 @@ class RuntimeEngine(
     private val onSessionChanged: (Boolean, String) -> Unit,
     private val onVncConnect: (String, Int) -> Unit,
     private val onVncDisconnect: () -> Unit,
+    private val onBootProgress: (Float, String) -> Unit,
     private val onExeListChanged: (List<ExeAppEntry>) -> Unit
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -131,30 +133,30 @@ class RuntimeEngine(
         onLog("[Boot] Installed=$installed | Res=$resolution | GPU=$gpuMode | Box64=$box64Dynarec")
 
         scope.launch {
+            onBootProgress(0.10f, "Checking offline Ubuntu files...")
             val prootBin = File(context.applicationInfo.nativeLibraryDir, "libproot.so")
             val sharedDir = File(Environment.getExternalStorageDirectory(), "DeskBox").apply { mkdirs() }
             val winePackDir = packageManager.getInstallDir("wine-box64-exe")?.takeIf { it.exists() }
             val dxvkDir = packageManager.getInstallDir("dxvk-vkd3d")?.takeIf { it.exists() }
 
             if (!installed || rootfsDir == null) {
-                onLog("[Setup Needed] Desktop OS pack '$resolvedId' is not installed yet.")
-                onLog("[Setup Needed] Tap 'Install Pack' or return to Tools tab to download once for offline use.")
+                onBootProgress(0.0f, "Setup required")
+                onLog("[Setup Needed] All-In-One pack not installed yet.")
                 return@launch
             }
             if (!prootBin.exists()) {
+                onBootProgress(0.0f, "Missing libproot.so")
                 onLog("[Error] Bundled libproot.so not found in ${context.applicationInfo.nativeLibraryDir}")
                 return@launch
             }
 
             val realRes = if (resolution.contains("x")) resolution else "1280x720"
             val sessionCmd = desktopCmd.ifBlank {
-                if (resolvedId.contains("ubuntu")) "startxfce4" else "startlxqt"
+                if (resolvedId.contains("debian")) "startlxqt" else "startxfce4"
             }
 
-        // Prepare real DNS + localhost files so apt update, curl, localhost servers & browsing work inside PRoot!
-            ensureLinuxNetworkFiles()
-            // Auto-apply sleek Dark Theme, fast low-RAM singleton Firefox, crisp HD DPI, and PulseAudio config
-            // (works even on previously downloaded offline rootfs!)
+            onBootProgress(0.25f, "Configuring live DNS, Dark Theme & Firefox...")
+            ensureLinuxNetworkFiles(rootfsDir)
             applyLinuxPolishConfigs(rootfsDir)
 
             if (audioEnabled) {
@@ -163,7 +165,8 @@ class RuntimeEngine(
                 audioBridge.stop()
             }
 
-            // Bulletproof fast PRoot + TigerVNC Xvnc + PulseAudio boot script:
+            onBootProgress(0.45f, "Starting Xtigervnc HD display ($realRes)...")
+
             val bootScript = buildString {
                 append("rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true; ")
                 append("mkdir -p /tmp/.X11-unix /tmp/runtime-root /run/dbus /dev/shm /etc/profile.d; ")
@@ -176,6 +179,9 @@ class RuntimeEngine(
                 append("export QT_X11_NO_MITSHM=1; ")
                 append("export GDK_CORE_DEVICE_EVENTS=1; ")
                 append("export MOZ_DISABLE_CONTENT_SANDBOX=1; ")
+                append("export MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1; ")
+                append("export MOZ_DISABLE_RDD_SANDBOX=1; ")
+                append("export MOZ_DISABLE_GMP_SANDBOX=1; ")
                 append("export GTK_THEME=Adwaita:dark; ")
                 append("export PULSE_SERVER=127.0.0.1; ")
                 append("export LANG=C.UTF-8; ")
@@ -186,6 +192,9 @@ class RuntimeEngine(
                 append("export QT_X11_NO_MITSHM=1\n")
                 append("export NO_AT_BRIDGE=1\n")
                 append("export MOZ_DISABLE_CONTENT_SANDBOX=1\n")
+                append("export MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1\n")
+                append("export MOZ_DISABLE_RDD_SANDBOX=1\n")
+                append("export MOZ_DISABLE_GMP_SANDBOX=1\n")
                 append("export GTK_THEME=Adwaita:dark\n")
                 append("export PULSE_SERVER=127.0.0.1\n")
                 append("export PATH=/opt/deskbox/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n")
@@ -195,20 +204,20 @@ class RuntimeEngine(
                     append("if command -v pulseaudio >/dev/null 2>&1; then ")
                     append("  pulseaudio --kill 2>/dev/null || true; ")
                     append("  pulseaudio --start --exit-idle-time=-1 --disable-shm=true -n -F /root/.config/pulse/default.pa >/dev/null 2>&1 || true; ")
-                    append("  echo '[Audio] PulseAudio server started on 127.0.0.1:4712'; ")
+                    append("  echo '[Audio] PulseAudio started on 127.0.0.1:4712'; ")
                     append("fi; ")
                 }
                 append("VNCBIN=\$(command -v Xtigervnc || command -v Xvnc || true); ")
                 append("if [ -z \"\$VNCBIN\" ]; then ")
-                append("  echo '[Error] Xtigervnc/Xvnc missing inside rootfs. Re-install pack from Tools tab.'; ")
+                append("  echo '[Error] Xtigervnc/Xvnc missing inside rootfs. Re-install pack.'; ")
                 append("  exit 127; ")
                 append("fi; ")
                 append("echo \"[ZX] Booting HD display \$VNCBIN :1 ($realRes)...\"; ")
                 append("\$VNCBIN :1 -geometry $realRes -depth 24 -rfbport 5901 -SecurityTypes None -localhost=yes -nolisten tcp -pn -br -noreset -AlwaysShared & ")
                 append("VNC_PID=\$!; ")
-                append("for i in \$(seq 1 30); do ")
+                append("for i in \$(seq 1 40); do ")
                 append("  [ -S /tmp/.X11-unix/X1 ] && break; ")
-                append("  sleep 0.1; ")
+                append("  sleep 0.08; ")
                 append("done; ")
                 append("command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#080D18' 2>/dev/null || true; ")
                 append("command -v xrdb >/dev/null 2>&1 && printf 'Xft.dpi: 110\\nXft.antialias: 1\\nXft.hinting: 1\\n' | xrdb -merge 2>/dev/null || true; ")
@@ -219,7 +228,7 @@ class RuntimeEngine(
                 append("else ")
                 append("  ($sessionCmd || startxfce4 || startlxqt || openbox || xterm) & ")
                 append("fi; ")
-                append("echo \"[ZX] Display ready (PID \$VNC_PID). Opening desktop...\"; ")
+                append("echo \"[ZX] Display ready (PID \$VNC_PID). Connecting...\"; ")
                 append("wait \$VNC_PID")
             }
 
@@ -234,6 +243,7 @@ class RuntimeEngine(
                 wineDir = winePackDir,
                 dxvkDir = dxvkDir
             )
+            onBootProgress(0.65f, "Booting PRoot + XFCE4 Dark Desktop...")
             onLog("[PRoot] Booting $resolvedId (offline local rootfs)...")
             launchVncWatcher(5901)
             runManagedProcess(cmd, buildRuntimeEnv(rootfsDir, gpuMode, box64Dynarec, false))
@@ -243,12 +253,12 @@ class RuntimeEngine(
     private fun applyLinuxPolishConfigs(rootfsDir: File) {
         runCatching {
             val gtkDir = File(rootfsDir, "root/.config/gtk-3.0").apply { mkdirs() }
-            File(gtkDir, "settings.ini").writeText(
-                "[Settings]\ngtk-theme-name=Adwaita-dark\ngtk-icon-theme-name=Adwaita\ngtk-application-prefer-dark-theme=1\ngtk-font-name=DejaVu Sans 10\n"
-            )
+            val gtkIni = "[Settings]\ngtk-theme-name=Adwaita-dark\ngtk-icon-theme-name=Adwaita\ngtk-application-prefer-dark-theme=1\ngtk-font-name=DejaVu Sans 10\n"
+            val gtkFile = File(gtkDir, "settings.ini")
+            if (!gtkFile.exists() || gtkFile.readText() != gtkIni) gtkFile.writeText(gtkIni)
+
             val xfconfDir = File(rootfsDir, "root/.config/xfce4/xfconf/xfce-perchannel-xml").apply { mkdirs() }
-            File(xfconfDir, "xsettings.xml").writeText(
-                """<?xml version="1.0" encoding="UTF-8"?>
+            val xsetXml = """<?xml version="1.0" encoding="UTF-8"?>
 <channel name="xsettings" version="1.0">
   <property name="Net" type="empty">
     <property name="ThemeName" type="string" value="Adwaita-dark"/>
@@ -262,22 +272,33 @@ class RuntimeEngine(
   </property>
 </channel>
 """
-            )
+            val xsetFile = File(xfconfDir, "xsettings.xml")
+            if (!xsetFile.exists() || xsetFile.readText() != xsetXml) xsetFile.writeText(xsetXml)
+
             val termDir = File(rootfsDir, "root/.config/xfce4/terminal").apply { mkdirs() }
-            File(termDir, "terminalrc").writeText(
-                "[Configuration]\nColorForeground=#e6edf7\nColorBackground=#0b1020\nColorCursor=#a855f7\nColorBackgroundVary=FALSE\nFontName=DejaVu Sans Mono 11\nMiscAlwaysShowTabs=FALSE\nMiscConfirmClose=FALSE\nScrollingLines=2000\n"
-            )
+            val termRc = "[Configuration]\nColorForeground=#e6edf7\nColorBackground=#0b1020\nColorCursor=#a855f7\nColorBackgroundVary=FALSE\nFontName=DejaVu Sans Mono 11\nMiscAlwaysShowTabs=FALSE\nMiscConfirmClose=FALSE\nScrollingLines=2000\n"
+            val termFile = File(termDir, "terminalrc")
+            if (!termFile.exists() || termFile.readText() != termRc) termFile.writeText(termRc)
+
             val pulseDir = File(rootfsDir, "root/.config/pulse").apply { mkdirs() }
-            File(pulseDir, "default.pa").writeText(
-                "load-module module-null-sink sink_name=deskbox_sink sink_properties=device.description=ZX_Audio\n" +
-                    "set-default-sink deskbox_sink\n" +
-                    "load-module module-simple-protocol-tcp source=deskbox_sink.monitor rate=44100 format=s16le channels=2 record=true port=4712 listen=127.0.0.1\n" +
-                    "load-module module-native-protocol-tcp auth-anonymous=1 listen=127.0.0.1 port=4713\n"
-            )
-            // Fast low-RAM dark-theme singleton Firefox ESR profile + launcher!
+            val pulsePa = "load-module module-null-sink sink_name=deskbox_sink sink_properties=device.description=ZX_Audio\n" +
+                "set-default-sink deskbox_sink\n" +
+                "load-module module-simple-protocol-tcp source=deskbox_sink.monitor rate=44100 format=s16le channels=2 record=true port=4712 listen=127.0.0.1\n" +
+                "load-module module-native-protocol-tcp auth-anonymous=1 listen=127.0.0.1 port=4713\n"
+            val pulseFile = File(pulseDir, "default.pa")
+            if (!pulseFile.exists() || pulseFile.readText() != pulsePa) pulseFile.writeText(pulsePa)
+
+            // CRITICAL PRoot Firefox Internet Fix: disable socket process sandbox, IPv6, HTTP/3 QUIC, and DoH TRR!
             val ffProf = File(rootfsDir, "root/.mozilla/firefox/zxdefault.default-esr").apply { mkdirs() }
-            File(ffProf, "user.js").writeText(
-                """user_pref("dom.ipc.processCount", 2);
+            val ffUserJs = """user_pref("network.process.enabled", false);
+user_pref("security.sandbox.socket.process.level", 0);
+user_pref("security.sandbox.content.level", 0);
+user_pref("security.sandbox.gpu.level", 0);
+user_pref("network.dns.disableIPv6", true);
+user_pref("network.trr.mode", 5);
+user_pref("network.http.http3.enabled", false);
+user_pref("network.proxy.type", 0);
+user_pref("dom.ipc.processCount", 2);
 user_pref("layers.acceleration.disabled", true);
 user_pref("gfx.webrender.software", true);
 user_pref("gfx.webrender.all", false);
@@ -296,17 +317,23 @@ user_pref("extensions.activeThemeID", "firefox-compact-dark@mozilla.org");
 user_pref("media.cubeb.sandbox", false);
 user_pref("media.autoplay.default", 0);
 """
-            )
+            val ffUserFile = File(ffProf, "user.js")
+            if (!ffUserFile.exists() || ffUserFile.readText() != ffUserJs) ffUserFile.writeText(ffUserJs)
+
             val ffRoot = File(rootfsDir, "root/.mozilla/firefox").apply { mkdirs() }
-            File(ffRoot, "profiles.ini").writeText(
-                "[Profile0]\nName=zxdefault\nIsRelative=1\nPath=zxdefault.default-esr\nDefault=1\n\n[General]\nStartWithLastProfile=1\nVersion=2\n"
-            )
+            val pIni = "[Profile0]\nName=zxdefault\nIsRelative=1\nPath=zxdefault.default-esr\nDefault=1\n\n[General]\nStartWithLastProfile=1\nVersion=2\n"
+            val pIniFile = File(ffRoot, "profiles.ini")
+            if (!pIniFile.exists() || pIniFile.readText() != pIni) pIniFile.writeText(pIni)
+
             val binDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
             val browserScript = File(binDir, "zx-browser")
             browserScript.writeText(
                 """#!/bin/sh
 export DISPLAY="${'$'}{DISPLAY:-:1}"
 export MOZ_DISABLE_CONTENT_SANDBOX=1
+export MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
+export MOZ_DISABLE_RDD_SANDBOX=1
+export MOZ_DISABLE_GMP_SANDBOX=1
 export PULSE_SERVER=127.0.0.1
 export XDG_RUNTIME_DIR=/tmp/runtime-root
 if pgrep -f "firefox-esr" >/dev/null 2>&1; then
@@ -324,35 +351,62 @@ fi
         }
     }
 
-    private fun ensureLinuxNetworkFiles(): Pair<File, File> {
+    private fun ensureLinuxNetworkFiles(rootfsDir: File? = null): Pair<File, File> {
+        val dnsList = linkedSetOf<String>()
+        runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val active = cm.activeNetwork
+            val props = active?.let { cm.getLinkProperties(it) }
+            props?.dnsServers?.forEach { addr ->
+                val host = addr.hostAddress
+                // Prefer IPv4 DNS servers for instant PRoot lookup (avoid IPv6 stalls!)
+                if (!host.isNullOrBlank() && !host.contains(":")) dnsList.add(host)
+            }
+        }
+        // Reliable global fallbacks (works on Jio/Airtel/Vi/Wi-Fi/VPN)
+        dnsList.addAll(listOf("8.8.8.8", "1.1.1.1", "9.9.9.9"))
+
         val resolv = File(context.filesDir, "etc_resolv.conf")
         runCatching {
-            resolv.writeText("nameserver 8.8.8.8\nnameserver 1.1.1.1\nnameserver 8.8.4.4\n")
+            val text = buildString {
+                append("options timeout:2 attempts:2 single-request-reopen\n")
+                dnsList.forEach { append("nameserver $it\n") }
+            }
+            resolv.writeText(text)
         }
         val hosts = File(context.filesDir, "etc_hosts")
         runCatching {
             hosts.writeText("127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n")
+        }
+        if (rootfsDir != null && rootfsDir.exists()) {
+            runCatching {
+                File(rootfsDir, "etc/nsswitch.conf").writeText(
+                    "hosts: files dns\nnetworks: files\npasswd: files\ngroup: files\nshadow: files\n"
+                )
+            }
         }
         return resolv to hosts
     }
 
     private fun launchVncWatcher(port: Int) {
         scope.launch {
+            onBootProgress(0.82f, "Connecting HD desktop stream...")
             onLog("[Display] Connecting to real Linux display 127.0.0.1:$port...")
-            for (i in 1..160) {
+            for (i in 1..200) {
                 if (!isRunning) return@launch
                 val open = runCatching {
                     Socket().use { sock ->
-                        sock.connect(InetSocketAddress("127.0.0.1", port), 250)
+                        sock.connect(InetSocketAddress("127.0.0.1", port), 180)
                         true
                     }
                 }.getOrDefault(false)
                 if (open) {
+                    onBootProgress(1.0f, "Desktop Ready!")
                     onLog("[Display] Real Linux Desktop connected!")
                     onVncConnect("127.0.0.1", port)
                     return@launch
                 }
-                delay(250L)
+                delay(150L)
             }
             onLog("[Display] Xvnc did not open port $port yet. Check logs or tap Retry Boot.")
         }
@@ -370,12 +424,14 @@ fi
 
         scope.launch {
             val prootBin = File(context.applicationInfo.nativeLibraryDir, "libproot.so")
-            val winePackDir = packageManager.getInstallDir("wine-box64-exe")
             val rootfsId = packageManager.getInstalledDesktopId()
             val rootfsDir = rootfsId?.let { packageManager.getInstallDir(it) }
-            val hasWine = packageManager.isInstalled("wine-box64-exe") && winePackDir?.exists() == true
+            val winePackDir = packageManager.getInstallDir("wine-box64-exe")?.takeIf { it.exists() }
+                ?: rootfsDir?.let { File(it, "opt/wine") }?.takeIf { it.exists() && !it.list().isNullOrEmpty() }
+            val hasWine = (packageManager.isInstalled("wine-box64-exe") || winePackDir != null) && winePackDir?.exists() == true
             val sharedDir = File(Environment.getExternalStorageDirectory(), "DeskBox").apply { mkdirs() }
             val dxvkDir = packageManager.getInstallDir("dxvk-vkd3d")?.takeIf { it.exists() }
+                ?: rootfsDir?.let { File(it, "opt/dxvk") }?.takeIf { it.exists() }
 
             if (hasWine && prootBin.exists() && rootfsDir != null && rootfsDir.exists()) {
                 val wineEntry = findWineBinary(winePackDir!!)

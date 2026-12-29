@@ -830,34 +830,53 @@ void RenderDesktopOs(AppState& state) {
 
             ImGui::Dummy(ImVec2(0, 2.0f * s));
 
-            // Row 2: Apps, Logs & Exit
+            // Row 2: Zoom (- / 1x / +), Apps, Logs & Exit
+            if (ImGui::SmallButton("-")) {
+                state.vncZoom -= 0.25f;
+                state.ClampVncPan(vnc.FrameWidth(), vnc.FrameHeight());
+            }
+            ImGui::SameLine(0, 2.0f * s);
+            char zLbl[16];
+            std::snprintf(zLbl, sizeof(zLbl), "%.1fx", state.vncZoom);
+            if (ImGui::SmallButton(zLbl)) {
+                state.vncZoom = 1.0f;
+                state.vncPanX = 0.0f;
+                state.vncPanY = 0.0f;
+            }
+            ImGui::SameLine(0, 2.0f * s);
+            if (ImGui::SmallButton("+")) {
+                state.vncZoom += 0.25f;
+                state.ClampVncPan(vnc.FrameWidth(), vnc.FrameHeight());
+            }
+            ImGui::SameLine(0, 5.0f * s);
             if (ImGui::SmallButton("Term")) {
-                bool isUbu = (!installedDesk || installedDesk->id.find("ubuntu") != std::string::npos);
-                state.PushAction(isUbu ? "SHELL_CMD|DISPLAY=:1 xfce4-terminal &"
-                                       : "SHELL_CMD|DISPLAY=:1 (qterminal || xterm) &");
+                state.PushAction("SHELL_CMD|DISPLAY=:1 xfce4-terminal &");
                 state.PushAction("SHOW_KEYBOARD");
             }
-            ImGui::SameLine(0, 5.0f * s);
-            if (ImGui::SmallButton("Browser")) {
-                state.PushAction("SHELL_CMD|DISPLAY=:1 sh -c 'if [ -x /usr/local/bin/zx-browser ]; then /usr/local/bin/zx-browser & else xfce4-terminal -e sh -c \"echo Installing Browser...; apt-get update && apt-get install -y falkon && falkon\" & fi'");
+            ImGui::SameLine(0, 4.0f * s);
+            if (ImGui::SmallButton("Web")) {
+                state.PushAction("SHELL_CMD|DISPLAY=:1 sh -c 'if [ -x /usr/local/bin/zx-browser ]; then /usr/local/bin/zx-browser & else xfce4-terminal -e sh -c \"apt-get update && apt-get install -y falkon && falkon\" & fi'");
             }
-            ImGui::SameLine(0, 5.0f * s);
+            ImGui::SameLine(0, 4.0f * s);
             if (ImGui::SmallButton(".EXE")) {
-                state.PushAction("SHELL_CMD|DISPLAY=:1 sh -c 'if [ -x /usr/local/bin/zx-run-exe ]; then /usr/local/bin/zx-run-exe & else xfce4-terminal -e sh -c \"echo Install Wine+Box64 pack from Tools tab first; read\" & fi'");
+                state.PushAction("SHELL_CMD|DISPLAY=:1 sh -c 'if [ -x /usr/local/bin/zx-run-exe ]; then /usr/local/bin/zx-run-exe & else xfce4-terminal -e sh -c \"echo Wine+Box64 required; read\" & fi'");
             }
-            ImGui::SameLine(0, 5.0f * s);
+            ImGui::SameLine(0, 4.0f * s);
             if (ImGui::SmallButton("Log")) state.showLogDrawer = !state.showLogDrawer;
 
-            ImGui::SameLine(0, 5.0f * s);
+            ImGui::SameLine(0, 4.0f * s);
             ImGui::PushStyleColor(ImGuiCol_Button, p.danger);
             if (ImGui::SmallButton("Exit")) {
                 state.controlBarExpanded = false;
                 state.showLogDrawer = false;
+                state.vncZoom = 1.0f;
+                state.vncPanX = 0.0f;
+                state.vncPanY = 0.0f;
                 state.PushAction("STOP_SESSION");
             }
             ImGui::PopStyleColor();
 
-            ImGui::SameLine(0, 5.0f * s);
+            ImGui::SameLine(0, 4.0f * s);
             if (ImGui::SmallButton("Hide")) state.controlBarExpanded = false;
 
             ImGui::End();
@@ -879,12 +898,12 @@ void RenderDesktopOs(AppState& state) {
     }
 
     // =========================================================================
-    // STATE A / B: SETUP REQUIRED OR BOOTING REAL UBUNTU 24.04 FULL
+    // STATE A / B: SETUP REQUIRED OR BOOTING REAL UBUNTU ALL-IN-ONE
     // =========================================================================
     DrawWallpaper(bg, fw, fh, 0);
 
     const float panelW = std::min(fw - state.safeLeft - state.safeRight - 36.0f * s, 680.0f * s);
-    const float panelH = std::min(fh - 28.0f * s, installedDesk ? 410.0f * s : 380.0f * s);
+    const float panelH = std::min(fh - 28.0f * s, installedDesk ? 410.0f * s : 360.0f * s);
     ImGui::SetNextWindowPos(ImVec2(state.safeLeft + (fw - state.safeLeft - state.safeRight - panelW) * 0.5f,
                                    (fh - panelH) * 0.5f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(panelW, panelH), ImGuiCond_Always);
@@ -895,11 +914,14 @@ void RenderDesktopOs(AppState& state) {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
 
     if (!installedDesk) {
-        // STATE A: Single flagship Ubuntu 24.04 LTS Full setup!
+        // STATE A: Single All-In-One Pack setup!
+        const PackageInfo* bundle = FindPackById(state, "zx-desktop-bundle");
+        const char* dlId = bundle ? "zx-desktop-bundle" : "ubuntu24-xfce";
+        int mb = bundle ? bundle->sizeMb : 520;
         ImGui::SetWindowFontScale(1.25f);
-        ImGui::TextColored(p.accent, "Ubuntu 24.04 LTS Full Setup");
+        ImGui::TextColored(p.accent, "ZX Ubuntu All-In-One Setup");
         ImGui::SetWindowFontScale(1.0f);
-        ImGui::TextWrapped("Download once -> runs 100%% OFFLINE forever! Includes XFCE4, Firefox ESR Browser, Dev Tools, Archives & Wine .EXE handler.");
+        ImGui::TextWrapped("1 single fast file! Ubuntu 24.04 Dark + Firefox (Internet Fixed) + Audio + Wine 11.23 + DXVK + GPU. Runs 100%% OFFLINE forever!");
         ImGui::Separator();
         ImGui::Dummy(ImVec2(0, 8.0f * s));
 
@@ -917,24 +939,18 @@ void RenderDesktopOs(AppState& state) {
                               activePkg->speedMbps, activePkg->progress * 100.0f);
             } else {
                 std::snprintf(ov, sizeof(ov), "%s | %.0f%%",
-                              activePkg->errorMsg.empty() ? "Extracting Ubuntu rootfs..." : activePkg->errorMsg.c_str(),
+                              activePkg->errorMsg.empty() ? "Fast Extracting..." : activePkg->errorMsg.c_str(),
                               activePkg->progress * 100.0f);
             }
             ImGui::ProgressBar(activePkg->progress, ImVec2(-1.0f, 36.0f * s), ov);
             ImGui::Dummy(ImVec2(0, 8.0f * s));
             ImGui::TextColored(p.emerald, "Saved permanently in /sdcard/DeskBox/Packs (offline ready).");
         } else {
-            const PackageInfo* ubu = FindPackById(state, "ubuntu24-xfce");
             char btnLbl[96];
-            std::snprintf(btnLbl, sizeof(btnLbl), "Install Ubuntu 24.04 Full (%d MB)",
-                          ubu ? ubu->sizeMb : 280);
+            std::snprintf(btnLbl, sizeof(btnLbl), "Download & Install All-In-One (%d MB)", mb);
             if (theme::DrawGradientPillButton("##btn_dl_ubu_full", btnLbl,
                                                ImVec2(ImGui::GetContentRegionAvail().x, 48.0f * s), s)) {
-                state.PushAction("DOWNLOAD|ubuntu24-xfce");
-            }
-            ImGui::Dummy(ImVec2(0, 6.0f * s));
-            if (ImGui::Button("Install All (Ubuntu + Wine/Box64 + GPU + DXVK)", ImVec2(-1.0f, 40.0f * s))) {
-                state.PushAction("DOWNLOAD_ALL|ubuntu24-xfce");
+                state.PushAction(std::string("DOWNLOAD|") + dlId);
             }
         }
 
@@ -943,15 +959,17 @@ void RenderDesktopOs(AppState& state) {
             state.PushAction("STOP_SESSION");
         }
     } else {
-        // STATE B: REAL Linux rootfs IS installed -> booting PRoot + Xtigervnc :1!
+        // STATE B: REAL staged boot progress bar (0% -> 100%)!
         ImGui::SetWindowFontScale(1.25f);
-        ImGui::TextColored(p.accent, "Booting Real %s...", installedDesk->name.c_str());
+        ImGui::TextColored(p.accent, "Starting Real Ubuntu Desktop...");
         ImGui::SetWindowFontScale(1.0f);
-        ImGui::TextColored(p.emerald, "Status: %s  |  GPU: %s", vnc.StatusText().c_str(), state.telemetry.gpuRenderer.c_str());
+        ImGui::TextColored(p.emerald, "%s  |  Offline Ready", state.bootStage.c_str());
         ImGui::Separator();
 
-        float pulse = 0.25f + 0.50f * (0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 3.5f));
-        ImGui::ProgressBar(pulse, ImVec2(-1.0f, 20.0f * s), "Starting Xtigervnc :1 (127.0.0.1:5901)...");
+        float shownProg = (state.bootProgress > 0.02f) ? state.bootProgress : 0.12f;
+        char bpLabel[96];
+        std::snprintf(bpLabel, sizeof(bpLabel), "%s (%.0f%%)", state.bootStage.c_str(), shownProg * 100.0f);
+        ImGui::ProgressBar(shownProg, ImVec2(-1.0f, 28.0f * s), bpLabel);
         ImGui::Dummy(ImVec2(0, 4.0f * s));
 
         // Live PRoot stdout console so user sees exact real boot progress or any error immediately

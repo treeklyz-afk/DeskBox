@@ -98,6 +98,9 @@ class MainActivity : AppCompatActivity() {
             onVncDisconnect = {
                 glView.pendingVncState.set("DISCONNECT")
             },
+            onBootProgress = { prog, stage ->
+                glView.pendingBootProgress.set(prog to stage)
+            },
             onExeListChanged = { list ->
                 glView.pendingExeAppsJson.set(ExeAppEntry.listToJson(list))
             }

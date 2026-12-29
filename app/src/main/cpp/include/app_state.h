@@ -119,7 +119,7 @@ struct AppState {
     std::string sessionName;
     float fps = 60.0f;
 
-    // Smooth crosshair / touch & modifier state for real Linux X11 desktop
+    // Smooth crosshair / touch, zoom, pan & modifier state for real Linux X11 desktop
     float cursorX = 0.5f;        // target normalized [0..1] inside VNC framebuffer
     float cursorY = 0.5f;
     float renderCursorX = 0.5f;  // interpolated smooth visual position
@@ -139,12 +139,51 @@ struct AppState {
     bool modAlt = false;
     bool modShift = false;
 
+    // Smooth pinch-to-zoom & pan state (shared by renderer AND exact touch mapping!)
+    float vncZoom = 1.0f;        // 1.0x .. 3.0x
+    float vncPanX = 0.0f;        // center offset in pixels relative to fit rect
+    float vncPanY = 0.0f;
+    float pinchStartDist = 0.0f;
+    float pinchStartZoom = 1.0f;
+    float pinchLastMidX = 0.0f;
+    float pinchLastMidY = 0.0f;
+    bool pinchActive = false;
+
+    // Real staged desktop boot progress (0.0 -> 1.0)
+    float bootProgress = 0.0f;
+    std::string bootStage = "Starting Ubuntu...";
+
     // Live real Linux desktop overlay state
     float desktopToastTimer = 0.0f;
     bool desktopDockVisible = true;
     bool controlBarExpanded = false;
     bool showLogDrawer = false;
     bool desktopFullscreen = false;
+
+    void ClampVncPan(int vncW, int vncH) {
+        if (vncZoom < 1.0f) vncZoom = 1.0f;
+        if (vncZoom > 3.0f) vncZoom = 3.0f;
+        float left = safeLeft;
+        float right = static_cast<float>(width) - safeRight;
+        float availW = (right - left) > 1.0f ? (right - left) : static_cast<float>(width);
+        float availH = static_cast<float>(height > 0 ? height : 1);
+        float baseW = availW;
+        float baseH = availH;
+        if (vncW > 0 && vncH > 0) {
+            float va = static_cast<float>(vncW) / static_cast<float>(vncH);
+            float sa = availW / availH;
+            if (sa > va) baseW = availH * va;
+            else baseH = availW / va;
+        }
+        float maxPanX = (baseW * vncZoom - availW) * 0.5f;
+        float maxPanY = (baseH * vncZoom - availH) * 0.5f;
+        if (maxPanX < 0.0f) maxPanX = 0.0f;
+        if (maxPanY < 0.0f) maxPanY = 0.0f;
+        if (vncPanX < -maxPanX) vncPanX = -maxPanX;
+        if (vncPanX > maxPanX) vncPanX = maxPanX;
+        if (vncPanY < -maxPanY) vncPanY = -maxPanY;
+        if (vncPanY > maxPanY) vncPanY = maxPanY;
+    }
 
     VncRect ComputeVncRect(int vncW, int vncH) const {
         VncRect r;
@@ -154,23 +193,23 @@ struct AppState {
         float bottom = static_cast<float>(height);
         float availW = (right - left) > 1.0f ? (right - left) : static_cast<float>(width);
         float availH = (bottom - top) > 1.0f ? (bottom - top) : static_cast<float>(height);
-        if (vncW <= 0 || vncH <= 0) {
-            r.x0 = left; r.y0 = top; r.x1 = left + availW; r.y1 = top + availH;
-            return r;
-        }
-        float vncAspect = static_cast<float>(vncW) / static_cast<float>(vncH);
-        float scrAspect = availW / availH;
         float drawW = availW;
         float drawH = availH;
-        if (scrAspect > vncAspect) {
-            drawW = availH * vncAspect;
-        } else {
-            drawH = availW / vncAspect;
+        if (vncW > 0 && vncH > 0) {
+            float vncAspect = static_cast<float>(vncW) / static_cast<float>(vncH);
+            float scrAspect = availW / availH;
+            if (scrAspect > vncAspect) drawW = availH * vncAspect;
+            else drawH = availW / vncAspect;
         }
-        r.x0 = left + (availW - drawW) * 0.5f;
-        r.y0 = top + (availH - drawH) * 0.5f;
-        r.x1 = r.x0 + drawW;
-        r.y1 = r.y0 + drawH;
+        float z = (vncZoom < 1.0f) ? 1.0f : (vncZoom > 3.0f ? 3.0f : vncZoom);
+        drawW *= z;
+        drawH *= z;
+        float cx = left + availW * 0.5f + vncPanX;
+        float cy = top + availH * 0.5f + vncPanY;
+        r.x0 = cx - drawW * 0.5f;
+        r.y0 = cy - drawH * 0.5f;
+        r.x1 = cx + drawW * 0.5f;
+        r.y1 = cy + drawH * 0.5f;
         return r;
     }
 

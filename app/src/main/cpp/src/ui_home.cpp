@@ -115,7 +115,7 @@ void RenderHomeTab(AppState& state, float contentHeight) {
         ImGui::SetCursorScreenPos(ImVec2(cPos.x + 8.0f * s, cPos.y + 136.0f * s));
         if (theme::DrawGradientPillButton("##hero_enter_desktop", "Enter Desktop",
                                            ImVec2(innerW - 16.0f * s, 50.0f * s), s)) {
-            const char* id = desk ? desk->id.c_str() : "ubuntu24-xfce";
+            const char* id = desk ? desk->id.c_str() : "zx-desktop-bundle";
             const char* cmdName = desk ? desk->desktopCmd.c_str() : "startxfce4";
             std::string cmd = std::string("LAUNCH_DESKTOP|") + id + "|" + cmdName + "|" +
                               GetResolutionLabel(state.settings.resolutionIdx) + "|" +
@@ -126,9 +126,9 @@ void RenderHomeTab(AppState& state, float contentHeight) {
         }
         ImGui::SetCursorScreenPos(ImVec2(cPos.x + 12.0f * s, cPos.y + 194.0f * s));
         if (desk) {
-            ImGui::TextColored(p.emerald, "[OK] Ubuntu 24.04 Offline Ready");
+            ImGui::TextColored(p.emerald, "[OK] Ubuntu Desktop Ready (Offline Works!)");
         } else {
-            ImGui::TextColored(p.amber, "[!] Tap Enter Desktop to Install Ubuntu 24.04");
+            ImGui::TextColored(p.amber, "[!] Tap Enter Desktop for 1-File Setup");
         }
     }
     theme::EndCard();

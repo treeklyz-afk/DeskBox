@@ -35,6 +35,7 @@ class DeskBoxGLView(
     val pendingError = AtomicReference<Pair<String, String>?>(null)
     val pendingSession = AtomicReference<Pair<Boolean, String>?>(null)
     val pendingVncState = AtomicReference<String?>(null) // "CONNECT|host|port" or "DISCONNECT"
+    val pendingBootProgress = AtomicReference<Pair<Float, String>?>(null)
     val pendingLogs = ConcurrentLinkedQueue<String>()
     private val resetContextFlag = AtomicBoolean(false)
 
@@ -99,10 +100,29 @@ class DeskBoxGLView(
         val actionMasked = event.actionMasked
         val actionIndex = event.actionIndex
         val pointerId = event.getPointerId(actionIndex)
+        val count = event.pointerCount
+
+        if (count >= 2 && (actionMasked == MotionEvent.ACTION_POINTER_DOWN ||
+                actionMasked == MotionEvent.ACTION_MOVE ||
+                actionMasked == MotionEvent.ACTION_POINTER_UP)
+        ) {
+            val dx = event.getX(1) - event.getX(0)
+            val dy = event.getY(1) - event.getY(0)
+            val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+            val midX = (event.getX(0) + event.getX(1)) * 0.5f
+            val midY = (event.getY(0) + event.getY(1)) * 0.5f
+            queueEvent {
+                NativeBridge.nativePinchEvent(actionMasked, dist, midX, midY)
+            }
+        } else if (actionMasked == MotionEvent.ACTION_UP || actionMasked == MotionEvent.ACTION_CANCEL) {
+            queueEvent {
+                NativeBridge.nativePinchEvent(actionMasked, 0f, 0f, 0f)
+            }
+        }
+
         val idx = if (actionMasked == MotionEvent.ACTION_MOVE || actionMasked == MotionEvent.ACTION_POINTER_DOWN) 0 else actionIndex
         val x = event.getX(idx)
         val y = event.getY(idx)
-        val count = event.pointerCount
 
         queueEvent {
             NativeBridge.nativeTouchEvent(actionMasked, x, y, pointerId, count)
@@ -125,6 +145,9 @@ class DeskBoxGLView(
     private fun drainPendingStateOnGlThread() {
         pendingSafeInsets.getAndSet(null)?.let { ins ->
             NativeBridge.nativeUpdateSafeInsets(ins[0], ins[1], ins[2], ins[3])
+        }
+        pendingBootProgress.getAndSet(null)?.let { (prog, stage) ->
+            NativeBridge.nativeUpdateBootProgress(prog, stage)
         }
         pendingError.getAndSet(null)?.let { (title, detail) ->
             NativeBridge.nativeReportError(title, detail)

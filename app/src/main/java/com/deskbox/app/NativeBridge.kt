@@ -13,6 +13,7 @@ object NativeBridge {
 
     // Touch & keyboard events
     external fun nativeTouchEvent(action: Int, x: Float, y: Float, pointerId: Int, pointerCount: Int)
+    external fun nativePinchEvent(action: Int, dist: Float, midX: Float, midY: Float)
     external fun nativeScrollEvent(dx: Float, dy: Float)
     external fun nativeKeyEvent(keyCode: Int, isDown: Boolean)
     external fun nativeTextInput(text: String)
@@ -43,6 +44,7 @@ object NativeBridge {
     external fun nativeUpdateStoragePermission(granted: Boolean)
     external fun nativeUpdateSafeInsets(top: Float, bottom: Float, left: Float, right: Float)
     external fun nativeUpdateTrayInfo(batteryPct: Int, charging: Boolean, wifiConnected: Boolean, localIp: String)
+    external fun nativeUpdateBootProgress(progress: Float, stage: String)
     external fun nativeReportError(title: String, detail: String)
     external fun nativeUpdatePackagesJson(json: String)
     external fun nativeUpdateExeAppsJson(json: String)
