@@ -297,7 +297,10 @@ class MainActivity : AppCompatActivity() {
                 runtimeEngine.launchExe(entry, gpu, audio)
             }
             "REMOVE_EXE" -> parts.getOrNull(1)?.let { runtimeEngine.removeExeApp(it) }
-            "SHELL_CMD" -> parts.getOrNull(1)?.let { runtimeEngine.executeShellCommand(it) }
+            "SHELL_CMD" -> {
+                val cmd = raw.substringAfter("SHELL_CMD|", "")
+                if (cmd.isNotEmpty()) runtimeEngine.executeShellCommand(cmd)
+            }
             "TOGGLE_KEYBOARD" -> runOnUiThread {
                 val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
                 @Suppress("DEPRECATION")

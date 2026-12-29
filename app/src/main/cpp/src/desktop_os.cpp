@@ -5,6 +5,7 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -637,261 +638,345 @@ static void RenderSysInfoApp(AppState& state) {
     ImGui::Text("Battery: %d%%%s", g_os.batteryPct, g_os.batteryCharging ? " (Charging)" : "");
 }
 
+static const PackageInfo* FindInstalledDesktopPack(const AppState& state) {
+    for (const auto& p : state.packages) {
+        if (p.category == "desktop" && p.status == 4) return &p;
+    }
+    return nullptr;
+}
+
+static const PackageInfo* FindPackById(const AppState& state, const char* id) {
+    for (const auto& p : state.packages) {
+        if (p.id == id) return &p;
+    }
+    return nullptr;
+}
+
+static void LaunchRealLinuxDesktopAction(AppState& state, const char* packId, const char* deskCmd) {
+    g_os.showX11Layer = true;
+    std::string cmd = std::string("LAUNCH_DESKTOP|") + packId + "|" + deskCmd + "|" +
+                      GetResolutionLabel(state.settings.resolutionIdx) + "|" +
+                      GetGpuModeLabel(state.settings.gpuModeIdx) + "|" +
+                      (state.settings.audioEnabled ? "1" : "0") + "|" +
+                      (state.settings.box64Dynarec ? "1" : "0");
+    state.PushAction(cmd);
+}
+
+static void RenderFloatingLogDrawer(AppState& state, float fw, float fh, float s) {
+    const float lw = std::min(fw - 28.0f * s, 560.0f * s);
+    const float lh = std::min(fh - 76.0f * s, 260.0f * s);
+    ImGui::SetNextWindowPos(ImVec2(fw - lw - 12.0f * s, 52.0f * s), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(lw, lh), ImGuiCond_Always);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.04f, 0.06f, 0.12f, 0.94f));
+    ImGui::PushStyleColor(ImGuiCol_Border, theme::Accent());
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.2f);
+    ImGui::Begin("##zx_live_logs", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::TextColored(theme::Accent(), "Real Linux Console / PRoot Logs");
+    ImGui::SameLine(lw - 56.0f * s);
+    if (ImGui::SmallButton("Close")) state.showLogDrawer = false;
+    ImGui::Separator();
+    ImGui::BeginChild("##drawer_scroll", ImVec2(0, lh - 74.0f * s), true);
+    int start = (state.logs.size() > 60) ? static_cast<int>(state.logs.size() - 60) : 0;
+    for (int i = start; i < static_cast<int>(state.logs.size()); ++i) {
+        ImGui::TextWrapped("%s", state.logs[i].c_str());
+    }
+    if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 20.0f) ImGui::SetScrollHereY(1.0f);
+    ImGui::EndChild();
+    ImGui::SetNextItemWidth(lw - 120.0f * s);
+    bool run = ImGui::InputTextWithHint("##drawer_cmd", "Run Linux cmd (apt, ls, ...)",
+                                        state.shellInput, sizeof(state.shellInput),
+                                        ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if ((ImGui::SmallButton("Run") || run) && state.shellInput[0] != '\0') {
+        state.PushAction(std::string("SHELL_CMD|") + state.shellInput);
+        state.shellInput[0] = '\0';
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
+}
+
 void RenderDesktopOs(AppState& state) {
     InitDesktopOs(state);
     const float s = state.uiScale;
     const float fw = static_cast<float>(state.width);
     const float fh = static_cast<float>(state.height);
-    const float taskbarH = 44.0f * s;
     const auto& p = theme::Current();
     ImDrawList* bg = ImGui::GetBackgroundDrawList();
 
     VncClient& vnc = GetVncClient();
     GLuint vncTex = vnc.UpdateAndGetTexture();
+    const PackageInfo* installedDesk = FindInstalledDesktopPack(state);
 
-    // 1. Background: Real Linux X11 framebuffer OR rich Windows-11-inspired ZX Desktop OS canvas
-    if (g_os.showX11Layer && vncTex != 0 && vnc.IsConnected()) {
-        bg->AddImage(static_cast<ImTextureID>(vncTex), ImVec2(0, 0), ImVec2(fw, fh - taskbarH));
-    } else {
-        DrawWallpaper(bg, fw, fh, g_os.wallpaperIdx);
+    // =========================================================================
+    // STATE C: REAL LINUX DESKTOP CONNECTED (100% FULLSCREEN DEBIAN / UBUNTU!)
+    // =========================================================================
+    if (vncTex != 0 && vnc.IsConnected()) {
+        // Deep black letterbox around aspect-exact Linux desktop
+        bg->AddRectFilled(ImVec2(0, 0), ImVec2(fw, fh), IM_COL32(4, 6, 12, 255));
+        VncRect vr = state.ComputeVncRect(vnc.FrameWidth(), vnc.FrameHeight());
+        bg->AddImage(static_cast<ImTextureID>(vncTex), ImVec2(vr.x0, vr.y0), ImVec2(vr.x1, vr.y1));
 
-        // Desktop icons grid (2 clean vertical columns on left side)
-        const DesktopApp icons[] = {
-            DesktopApp::FileManager, DesktopApp::Terminal, DesktopApp::AppCenter, DesktopApp::TaskManager,
-            DesktopApp::TextEditor,  DesktopApp::Calculator, DesktopApp::ExeWizard, DesktopApp::Settings,
-            DesktopApp::LinuxX11,    DesktopApp::SysInfo
-        };
-        const char* names[] = {
-            "Files", "Terminal", "Apps", "Tasks",
-            "Editor", "Calc", "Wine .EXE", "Settings",
-            "Linux GUI", "System"
-        };
-        const float iw = 82.0f * s;
-        const float ih = 74.0f * s;
-        const float padX = 14.0f * s;
-        const float padY = 14.0f * s;
-        int maxRows = static_cast<int>((fh - taskbarH - padY * 2) / (ih + 6.0f * s));
-        if (maxRows < 3) maxRows = 3;
-
-        ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2(fw, fh - taskbarH), ImGuiCond_Always);
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-        ImGui::Begin("##desktop_icons_canvas", nullptr,
-                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                     ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings |
-                     ImGuiWindowFlags_NoScrollbar);
-        ImDrawList* idl = ImGui::GetWindowDrawList();
-        for (int i = 0; i < 10; ++i) {
-            int col = i / maxRows;
-            int row = i % maxRows;
-            ImVec2 ip(padX + col * (iw + 8.0f * s), padY + row * (ih + 6.0f * s));
-            DrawDesktopIcon(idl, i, names[i], ip, iw, ih, s, state, icons[i]);
-        }
-        ImGui::End();
-        ImGui::PopStyleVar();
-        ImGui::PopStyleColor();
-
-        // 2. Render independent draggable/resizable/minimizable/maximizable windows sorted by zOrder
-        std::vector<DesktopWindow*> order;
-        for (auto& w : g_os.windows) {
-            if (w.open && !w.minimized && w.workspace == g_os.activeWorkspace) order.push_back(&w);
-        }
-        std::sort(order.begin(), order.end(), [](const DesktopWindow* a, const DesktopWindow* b) {
-            return a->zOrder < b->zOrder;
-        });
-
-        for (DesktopWindow* w : order) {
-            ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
-            if (w->maximized) {
-                ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
-                ImGui::SetNextWindowSize(ImVec2(fw, fh - taskbarH), ImGuiCond_Always);
-                flags |= ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize;
-            } else {
-                ImGui::SetNextWindowPos(ImVec2(w->x * s, w->y * s), ImGuiCond_FirstUseEver);
-                ImGui::SetNextWindowSize(ImVec2(w->w * s, w->h * s), ImGuiCond_FirstUseEver);
-            }
-            char winTitle[128];
-            std::snprintf(winTitle, sizeof(winTitle), "%s###zxw_%d", w->title.c_str(), static_cast<int>(w->app));
-            ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.08f, 0.14f, 0.96f));
-            ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(p.accentDark.x, p.accentDark.y, p.accentDark.z, 0.95f));
-            ImGui::PushStyleColor(ImGuiCol_Border, (g_os.focusedApp == static_cast<int>(w->app)) ? p.accent : p.borderDim);
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.3f);
-            bool keepOpen = w->open;
-            if (ImGui::Begin(winTitle, &keepOpen, flags)) {
-                if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
-                    g_os.focusedApp = static_cast<int>(w->app);
-                }
-                // Compact window action controls: Minimize | Maximize/Restore | Snap L/R
-                if (ImGui::SmallButton("_")) w->minimized = true;
-                ImGui::SameLine();
-                if (ImGui::SmallButton(w->maximized ? "[]" : "[+]")) w->maximized = !w->maximized;
-                ImGui::SameLine();
-                if (ImGui::SmallButton("<|")) {
-                    w->maximized = false;
-                    ImGui::SetWindowPos(ImVec2(0, 0));
-                    ImGui::SetWindowSize(ImVec2(fw * 0.5f, fh - taskbarH));
-                }
-                ImGui::SameLine();
-                if (ImGui::SmallButton("|>")) {
-                    w->maximized = false;
-                    ImGui::SetWindowPos(ImVec2(fw * 0.5f, 0));
-                    ImGui::SetWindowSize(ImVec2(fw * 0.5f, fh - taskbarH));
-                }
-                ImGui::Separator();
-
-                switch (w->app) {
-                    case DesktopApp::FileManager: RenderFileManagerApp(state, s); break;
-                    case DesktopApp::Terminal:    RenderTerminalApp(state, s); break;
-                    case DesktopApp::TaskManager: RenderTaskManagerApp(state, s); break;
-                    case DesktopApp::TextEditor:  RenderTextEditorApp(s); break;
-                    case DesktopApp::Calculator:  RenderCalculatorApp(s); break;
-                    case DesktopApp::AppCenter:   RenderAppCenterApp(state, s); break;
-                    case DesktopApp::ExeWizard:   RenderExeWizardApp(state, s); break;
-                    case DesktopApp::Settings:    RenderSettingsApp(state, s); break;
-                    case DesktopApp::LinuxX11:    RenderLinuxX11StatusApp(state, s); break;
-                    case DesktopApp::SysInfo:     RenderSysInfoApp(state); break;
-                }
-            }
+        // Brief connection toast
+        if (state.desktopToastTimer > 0.0f) {
+            const float tw = 248.0f * s;
+            ImGui::SetNextWindowPos(ImVec2(vr.x0 + 10.0f * s, 10.0f * s), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(tw, 34.0f * s), ImGuiCond_Always);
+            ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.08f, 0.16f, 0.85f));
+            ImGui::PushStyleColor(ImGuiCol_Border, p.emerald);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+            ImGui::Begin("##real_ok_toast", nullptr,
+                         ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs);
+            ImGui::TextColored(p.emerald, "[OK] Real Linux Connected!");
             ImGui::End();
             ImGui::PopStyleVar();
-            ImGui::PopStyleColor(3);
-            w->open = keepOpen;
+            ImGui::PopStyleColor(2);
         }
+
+        // Tiny collapsible floating control pill at top-right (keeps Debian panel completely unobstructed)
+        const float pillRight = fw - state.safeRight - 8.0f * s;
+        if (!state.controlBarExpanded) {
+            ImGui::SetNextWindowPos(ImVec2(pillRight - 56.0f * s, 8.0f * s), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(56.0f * s, 32.0f * s), ImGuiCond_Always);
+            ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.08f, 0.16f, 0.62f));
+            ImGui::PushStyleColor(ImGuiCol_Border, p.accent);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f * s, 4.0f * s));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.0f * s);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.1f);
+            ImGui::Begin("##zx_pill_min", nullptr,
+                         ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
+            if (ImGui::Button("ZX", ImVec2(-1.0f, -1.0f))) {
+                state.controlBarExpanded = true;
+            }
+            ImGui::End();
+            ImGui::PopStyleVar(3);
+            ImGui::PopStyleColor(2);
+        } else {
+            const float barW = std::min(fw - state.safeLeft - state.safeRight - 16.0f * s, 680.0f * s);
+            ImGui::SetNextWindowPos(ImVec2(pillRight - barW, 8.0f * s), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(barW, 42.0f * s), ImGuiCond_Always);
+            ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.07f, 0.14f, 0.90f));
+            ImGui::PushStyleColor(ImGuiCol_Border, p.accent);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f * s, 6.0f * s));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12.0f * s);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.2f);
+            ImGui::Begin("##zx_pill_bar", nullptr,
+                         ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
+
+            auto px = static_cast<int>(state.cursorX * vnc.FrameWidth());
+            auto py = static_cast<int>(state.cursorY * vnc.FrameHeight());
+
+            if (ImGui::SmallButton(state.settings.trackpadMode ? "Pad" : "Touch")) {
+                state.settings.trackpadMode = !state.settings.trackpadMode;
+            }
+            ImGui::SameLine(0, 4.0f * s);
+            if (ImGui::SmallButton("L")) {
+                vnc.SendPointer(px, py, 1);
+                vnc.SendPointer(px, py, 0);
+            }
+            ImGui::SameLine(0, 4.0f * s);
+            ImGui::PushStyleColor(ImGuiCol_Button, state.rightClickLock ? p.accent : p.bgCardAlt);
+            if (ImGui::SmallButton("R")) {
+                if (state.settings.trackpadMode) {
+                    vnc.SendPointer(px, py, 4);
+                    vnc.SendPointer(px, py, 0);
+                } else {
+                    state.rightClickLock = !state.rightClickLock;
+                }
+            }
+            ImGui::PopStyleColor();
+
+            ImGui::SameLine(0, 4.0f * s);
+            if (ImGui::SmallButton("KB")) state.PushAction("TOGGLE_KEYBOARD");
+
+            ImGui::SameLine(0, 4.0f * s);
+            ImGui::PushStyleColor(ImGuiCol_Button, state.modCtrl ? p.accent : p.bgCardAlt);
+            if (ImGui::SmallButton("Ctrl")) {
+                state.modCtrl = !state.modCtrl;
+                vnc.SendKey(0xFFE3, state.modCtrl); // XK_Control_L
+            }
+            ImGui::PopStyleColor();
+
+            ImGui::SameLine(0, 4.0f * s);
+            ImGui::PushStyleColor(ImGuiCol_Button, state.modAlt ? p.accent : p.bgCardAlt);
+            if (ImGui::SmallButton("Alt")) {
+                state.modAlt = !state.modAlt;
+                vnc.SendKey(0xFFE9, state.modAlt); // XK_Alt_L
+            }
+            ImGui::PopStyleColor();
+
+            ImGui::SameLine(0, 4.0f * s);
+            if (ImGui::SmallButton("Esc")) {
+                vnc.SendKey(0xFF1B, true); vnc.SendKey(0xFF1B, false);
+            }
+            ImGui::SameLine(0, 4.0f * s);
+            if (ImGui::SmallButton("Tab")) {
+                vnc.SendKey(0xFF09, true); vnc.SendKey(0xFF09, false);
+            }
+            ImGui::SameLine(0, 4.0f * s);
+            if (ImGui::SmallButton("^")) vnc.SendScroll(px, py, true);
+            ImGui::SameLine(0, 2.0f * s);
+            if (ImGui::SmallButton("v")) vnc.SendScroll(px, py, false);
+
+            ImGui::SameLine(0, 4.0f * s);
+            if (ImGui::SmallButton("Term")) {
+                bool isUbu = (installedDesk && installedDesk->id.find("ubuntu") != std::string::npos);
+                state.PushAction(isUbu ? "SHELL_CMD|DISPLAY=:1 xfce4-terminal &"
+                                       : "SHELL_CMD|DISPLAY=:1 (qterminal || xterm) &");
+            }
+            ImGui::SameLine(0, 4.0f * s);
+            if (ImGui::SmallButton("Web")) {
+                state.PushAction("SHELL_CMD|DISPLAY=:1 sh -c 'if command -v firefox-esr >/dev/null; then firefox-esr & elif command -v firefox >/dev/null; then firefox & elif command -v chromium >/dev/null; then chromium --no-sandbox --disable-dev-shm-usage & else (qterminal || xfce4-terminal || xterm) -e sh -c \"echo Installing Firefox...; apt-get update && apt-get install -y firefox-esr && firefox-esr\"; fi'");
+            }
+            ImGui::SameLine(0, 4.0f * s);
+            if (ImGui::SmallButton("Log")) state.showLogDrawer = !state.showLogDrawer;
+
+            ImGui::SameLine(0, 4.0f * s);
+            ImGui::PushStyleColor(ImGuiCol_Button, p.danger);
+            if (ImGui::SmallButton("Exit")) {
+                state.controlBarExpanded = false;
+                state.showLogDrawer = false;
+                state.PushAction("STOP_SESSION");
+            }
+            ImGui::PopStyleColor();
+
+            ImGui::SameLine(0, 4.0f * s);
+            if (ImGui::SmallButton("X")) state.controlBarExpanded = false;
+
+            ImGui::End();
+            ImGui::PopStyleVar(3);
+            ImGui::PopStyleColor(2);
+        }
+
+        if (state.showLogDrawer) {
+            RenderFloatingLogDrawer(state, fw, fh, s);
+        }
+
+        // Smooth Precision Crosshair when Trackpad mode is active
+        if (state.settings.trackpadMode) {
+            ImVec2 cp(vr.x0 + state.renderCursorX * vr.w(), vr.y0 + state.renderCursorY * vr.h());
+            theme::DrawSmoothCrosshair(ImGui::GetForegroundDrawList(), cp, s,
+                                       state.settings.crosshairStyle, state.draggingActive);
+        }
+        return;
     }
 
-    // 3. Start Menu Popup
-    if (g_os.startMenuOpen) {
-        const float smW = 360.0f * s;
-        const float smH = 330.0f * s;
-        ImGui::SetNextWindowPos(ImVec2(8.0f * s, fh - taskbarH - smH - 6.0f * s), ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2(smW, smH), ImGuiCond_Always);
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.08f, 0.16f, 0.96f));
-        ImGui::PushStyleColor(ImGuiCol_Border, p.accent);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.4f);
-        ImGui::Begin("##zx_start_menu", nullptr,
-                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-        ImGui::SetWindowFontScale(1.12f);
-        ImGui::TextColored(p.accent, "ZX Desktop OS");
+    // =========================================================================
+    // STATE A / B: SETUP REQUIRED OR BOOTING REAL LINUX (NO FAKE DESKTOP!)
+    // =========================================================================
+    DrawWallpaper(bg, fw, fh, 0);
+
+    const float panelW = std::min(fw - state.safeLeft - state.safeRight - 36.0f * s, 680.0f * s);
+    const float panelH = std::min(fh - 28.0f * s, installedDesk ? 410.0f * s : 390.0f * s);
+    ImGui::SetNextWindowPos(ImVec2(state.safeLeft + (fw - state.safeLeft - state.safeRight - panelW) * 0.5f,
+                                   (fh - panelH) * 0.5f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(panelW, panelH), ImGuiCond_Always);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.08f, 0.15f, 0.94f));
+    ImGui::PushStyleColor(ImGuiCol_Border, installedDesk ? p.accent : p.amber);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
+    ImGui::Begin("##real_linux_boot_gate", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+
+    if (!installedDesk) {
+        // STATE A: NO real Linux rootfs installed yet -> prompt real download / extract!
+        ImGui::SetWindowFontScale(1.25f);
+        ImGui::TextColored(p.amber, "Real Linux Desktop Required");
         ImGui::SetWindowFontScale(1.0f);
-        ImGui::SetNextItemWidth(-1.0f);
-        ImGui::InputTextWithHint("##sm_search", "Search apps...", g_os.startSearch, sizeof(g_os.startSearch));
+        ImGui::TextColored(p.textMuted, "No fake desktop! Download Debian 12 LXQt or Ubuntu 24.04 XFCE once for offline use.");
+        ImGui::Separator();
+        ImGui::Dummy(ImVec2(0, 6.0f * s));
+
+        const PackageInfo* activePkg = nullptr;
+        for (const auto& pk : state.packages) {
+            if (pk.status == 1 || pk.status == 3) { activePkg = &pk; break; }
+        }
+
+        if (activePkg != nullptr) {
+            ImGui::TextColored(p.accent, "Setting up: %s", activePkg->name.c_str());
+            char ov[96];
+            if (activePkg->status == 1) {
+                std::snprintf(ov, sizeof(ov), "%.1f / %d MB | %.1f MB/s (%.0f%%)",
+                              activePkg->downloadedMb, activePkg->sizeMb,
+                              activePkg->speedMbps, activePkg->progress * 100.0f);
+            } else {
+                std::snprintf(ov, sizeof(ov), "%s | %.0f%%",
+                              activePkg->errorMsg.empty() ? "Extracting rootfs..." : activePkg->errorMsg.c_str(),
+                              activePkg->progress * 100.0f);
+            }
+            ImGui::ProgressBar(activePkg->progress, ImVec2(-1.0f, 36.0f * s), ov);
+            ImGui::Dummy(ImVec2(0, 8.0f * s));
+            ImGui::TextColored(p.emerald, "Saved permanently in /sdcard/DeskBox/Packs (offline reusable).");
+        } else {
+            const PackageInfo* deb = FindPackById(state, "debian12-lxqt");
+            const PackageInfo* ubu = FindPackById(state, "ubuntu24-xfce");
+            char debLbl[96], ubuLbl[96];
+            std::snprintf(debLbl, sizeof(debLbl), "Debian 12 + LXQt (%d MB)%s",
+                          deb ? deb->sizeMb : 216,
+                          (deb && deb->status == 2) ? " [Saved/Paused]" : " [Recommended]");
+            std::snprintf(ubuLbl, sizeof(ubuLbl), "Ubuntu 24.04 + XFCE4 (%d MB)%s",
+                          ubu ? ubu->sizeMb : 111,
+                          (ubu && ubu->status == 2) ? " [Saved/Paused]" : "");
+
+            if (ImGui::RadioButton(debLbl, state.selectedBootPack == 0)) state.selectedBootPack = 0;
+            if (ImGui::RadioButton(ubuLbl, state.selectedBootPack == 1)) state.selectedBootPack = 1;
+
+            ImGui::Dummy(ImVec2(0, 10.0f * s));
+            const char* pickId = (state.selectedBootPack == 0) ? "debian12-lxqt" : "ubuntu24-xfce";
+            if (theme::DrawGradientPillButton("##btn_dl_real_linux", "Download Real Linux Desktop",
+                                               ImVec2(ImGui::GetContentRegionAvail().x, 48.0f * s), s)) {
+                state.PushAction(std::string("DOWNLOAD|") + pickId);
+            }
+            ImGui::Dummy(ImVec2(0, 6.0f * s));
+            if (ImGui::Button("Install All Tools (Linux + Wine + Box64 + GPU)", ImVec2(-1.0f, 38.0f * s))) {
+                state.PushAction(std::string("DOWNLOAD_ALL|") + pickId);
+            }
+        }
+
+        ImGui::Dummy(ImVec2(0, 8.0f * s));
+        if (ImGui::Button("Back to Home UI", ImVec2(-1.0f, 38.0f * s))) {
+            state.PushAction("STOP_SESSION");
+        }
+    } else {
+        // STATE B: REAL Linux rootfs IS installed -> booting PRoot + Xtigervnc :1!
+        ImGui::SetWindowFontScale(1.25f);
+        ImGui::TextColored(p.accent, "Booting Real %s...", installedDesk->name.c_str());
+        ImGui::SetWindowFontScale(1.0f);
+        ImGui::TextColored(p.emerald, "Status: %s  |  GPU: %s", vnc.StatusText().c_str(), state.telemetry.gpuRenderer.c_str());
         ImGui::Separator();
 
-        float bw = (smW - 36.0f * s) / 2.0f;
-        const DesktopApp allApps[] = {
-            DesktopApp::FileManager, DesktopApp::Terminal, DesktopApp::AppCenter, DesktopApp::TaskManager,
-            DesktopApp::TextEditor,  DesktopApp::Calculator, DesktopApp::ExeWizard, DesktopApp::Settings,
-            DesktopApp::LinuxX11,    DesktopApp::SysInfo
-        };
-        int shown = 0;
-        for (auto a : allApps) {
-            const char* nm = AppShortName(a);
-            if (g_os.startSearch[0] != '\0' && std::strstr(nm, g_os.startSearch) == nullptr) continue;
-            if (shown % 2 == 1) ImGui::SameLine();
-            if (ImGui::Button(nm, ImVec2(bw, 32.0f * s))) {
-                OpenApp(a, state);
-            }
-            shown++;
+        float pulse = 0.25f + 0.50f * (0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 3.5f));
+        ImGui::ProgressBar(pulse, ImVec2(-1.0f, 20.0f * s), "Starting Xtigervnc :1 (127.0.0.1:5901)...");
+        ImGui::Dummy(ImVec2(0, 4.0f * s));
+
+        // Live PRoot stdout console so user sees exact real boot progress or any error immediately
+        ImGui::BeginChild("##boot_console", ImVec2(0, panelH - 188.0f * s), true);
+        int start = (state.logs.size() > 40) ? static_cast<int>(state.logs.size() - 40) : 0;
+        for (int i = start; i < static_cast<int>(state.logs.size()); ++i) {
+            ImGui::TextWrapped("%s", state.logs[i].c_str());
         }
-        ImGui::Separator();
+        if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 20.0f) ImGui::SetScrollHereY(1.0f);
+        ImGui::EndChild();
+
+        ImGui::Dummy(ImVec2(0, 8.0f * s));
+        float bw = (ImGui::GetContentRegionAvail().x - 10.0f * s) * 0.5f;
+        if (ImGui::Button("Retry Boot", ImVec2(bw, 40.0f * s))) {
+            LaunchRealLinuxDesktopAction(state, installedDesk->id.c_str(), installedDesk->desktopCmd.c_str());
+        }
+        ImGui::SameLine(0, 10.0f * s);
         ImGui::PushStyleColor(ImGuiCol_Button, p.danger);
-        if (ImGui::Button("Exit to Home UI", ImVec2(-1.0f, 32.0f * s))) {
-            g_os.startMenuOpen = false;
+        if (ImGui::Button("Back to Home UI", ImVec2(bw, 40.0f * s))) {
             state.PushAction("STOP_SESSION");
         }
         ImGui::PopStyleColor();
-        ImGui::End();
-        ImGui::PopStyleVar();
-        ImGui::PopStyleColor(2);
     }
 
-    // 4. Desktop Mode Activated! Toast
-    if (state.desktopToastTimer > 0.0f) {
-        const float tw = 248.0f * s;
-        ImGui::SetNextWindowPos(ImVec2(fw - tw - 12.0f * s, 10.0f * s), ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ImVec2(tw, 42.0f * s), ImGuiCond_Always);
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.08f, 0.16f, 0.92f));
-        ImGui::PushStyleColor(ImGuiCol_Border, p.emerald);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.3f);
-        ImGui::Begin("##toast_ok", nullptr,
-                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-        ImGui::TextColored(p.emerald, "[OK]");
-        ImGui::SameLine();
-        ImGui::Text("Desktop Mode Activated!");
-        ImGui::SameLine(tw - 28.0f * s);
-        if (ImGui::SmallButton("X")) state.desktopToastTimer = 0.0f;
-        ImGui::End();
-        ImGui::PopStyleVar();
-        ImGui::PopStyleColor(2);
-    }
-
-    // 5. Real Windows-11-inspired Taskbar
-    ImGui::SetNextWindowPos(ImVec2(0, fh - taskbarH), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(fw, taskbarH), ImGuiCond_Always);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.04f, 0.06f, 0.12f, 0.96f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * s, 7.0f * s));
-    ImGui::Begin("##zx_taskbar", nullptr,
-                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
-
-    ImGui::PushStyleColor(ImGuiCol_Button, g_os.startMenuOpen ? p.accent : p.accentDark);
-    if (ImGui::Button("Start", ImVec2(62.0f * s, 30.0f * s))) {
-        g_os.startMenuOpen = !g_os.startMenuOpen;
-    }
-    ImGui::PopStyleColor();
-
-    // Workspace toggle
-    ImGui::SameLine(0, 6.0f * s);
-    if (ImGui::SmallButton(g_os.activeWorkspace == 0 ? "W1" : "W2")) {
-        g_os.activeWorkspace = (g_os.activeWorkspace + 1) % 2;
-    }
-
-    // Switch seamlessly between Native ZX Desktop OS and live X11/Xvnc GUI
-    ImGui::SameLine(0, 6.0f * s);
-    if (ImGui::SmallButton(g_os.showX11Layer ? "ZX OS" : "X11")) {
-        g_os.showX11Layer = !g_os.showX11Layer;
-    }
-
-    // Running app taskbar pills
-    for (auto& w : g_os.windows) {
-        if (!w.open) continue;
-        ImGui::SameLine(0, 5.0f * s);
-        bool isAct = (!w.minimized && g_os.focusedApp == static_cast<int>(w.app));
-        ImGui::PushStyleColor(ImGuiCol_Button, isAct ? p.accentDark : p.bgCardAlt);
-        if (ImGui::SmallButton(AppShortName(w.app))) {
-            if (w.minimized) { w.minimized = false; w.zOrder = ++g_os.zCounter; g_os.focusedApp = static_cast<int>(w.app); }
-            else if (isAct) w.minimized = true;
-            else { w.zOrder = ++g_os.zCounter; g_os.focusedApp = static_cast<int>(w.app); }
-            g_os.showX11Layer = false;
-        }
-        ImGui::PopStyleColor();
-    }
-
-    // System tray right: Net | Bat | Clock
-    time_t nowT = std::time(nullptr);
-    struct tm* lt = std::localtime(&nowT);
-    char tray[80];
-    std::snprintf(tray, sizeof(tray), "%s | Bat %d%%%s | %02d:%02d",
-                  g_os.wifiConnected ? "WiFi" : "Net",
-                  g_os.batteryPct,
-                  g_os.batteryCharging ? "+" : "",
-                  lt ? lt->tm_hour : 0, lt ? lt->tm_min : 0);
-    float trayW = ImGui::CalcTextSize(tray).x + 62.0f * s;
-    ImGui::SameLine(fw - trayW);
-    ImGui::TextColored(p.textMuted, "%s", tray);
-    ImGui::SameLine(0, 6.0f * s);
-    if (ImGui::SmallButton("KB")) state.PushAction("TOGGLE_KEYBOARD");
     ImGui::End();
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor();
-
-    // 6. Smooth Precision Crosshair / Cursor on top of everything when enabled in X11 or Trackpad mode
-    if (state.settings.trackpadMode && g_os.showX11Layer) {
-        ImVec2 cp(state.renderCursorX * fw, state.renderCursorY * fh);
-        theme::DrawSmoothCrosshair(ImGui::GetForegroundDrawList(), cp, s,
-                                   state.settings.crosshairStyle, state.draggingActive);
-    }
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
 }
 
 } // namespace deskbox::os

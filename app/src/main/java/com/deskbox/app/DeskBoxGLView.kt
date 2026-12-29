@@ -46,8 +46,9 @@ class DeskBoxGLView(
         val actionMasked = event.actionMasked
         val actionIndex = event.actionIndex
         val pointerId = event.getPointerId(actionIndex)
-        val x = event.getX(actionIndex)
-        val y = event.getY(actionIndex)
+        val idx = if (actionMasked == MotionEvent.ACTION_MOVE || actionMasked == MotionEvent.ACTION_POINTER_DOWN) 0 else actionIndex
+        val x = event.getX(idx)
+        val y = event.getY(idx)
         val count = event.pointerCount
 
         queueEvent {

@@ -28,6 +28,7 @@ public:
     void ResetGlResources();
 
     void SendPointer(int x, int y, uint8_t buttonMask);
+    void SendScroll(int x, int y, bool scrollUp);
     void SendKey(uint32_t keysym, bool down);
     void SendTextUtf8(const char* utf8);
 
@@ -42,8 +43,10 @@ public:
 private:
     void WorkerLoop(std::string host, int port);
     bool ReadExact(int fd, uint8_t* buf, size_t len);
+    bool ReadExactAllowTimeout(int fd, uint8_t* buf, size_t len, bool& timedOut);
     bool WriteAll(int fd, const uint8_t* buf, size_t len);
     void SetStatus(const std::string& s);
+    void MarkDirtyRect(int x, int y, int rw, int rh);
 
     std::atomic<bool> stopFlag_{false};
     std::atomic<bool> connected_{false};
@@ -59,6 +62,10 @@ private:
     mutable std::mutex statusMtx_;
     std::string status_ = "Idle";
     std::vector<uint8_t> framebuffer_;
+    int dirtyX0_ = 0;
+    int dirtyY0_ = 0;
+    int dirtyX1_ = 0;
+    int dirtyY1_ = 0;
 
     GLuint glTex_ = 0;
     int texW_ = 0;

@@ -140,18 +140,22 @@ Java_com_deskbox_app_NativeBridge_nativeTouchEvent(
         io.AddMouseButtonEvent(0, false);
     }
 
-    // Track smooth crosshair & real Xvnc pointer events when X11 layer is active
-    if (state.sessionRunning && deskbox::os::GetOsState().showX11Layer && !io.WantCaptureMouse) {
-        const float fw = static_cast<float>(state.width > 0 ? state.width : 1);
-        const float fh = static_cast<float>(state.height > 0 ? state.height : 1);
-        const double now = NowSeconds();
+    // Ultra-responsive touch & mouse input directly to real Linux X11/Xvnc desktop
+    if (state.sessionRunning && !io.WantCaptureMouse) {
         auto& vnc = deskbox::GetVncClient();
+        if (!vnc.IsConnected()) return;
         const int vw = vnc.FrameWidth();
         const int vh = vnc.FrameHeight();
+        if (vw <= 0 || vh <= 0) return;
+
+        const deskbox::VncRect vr = state.ComputeVncRect(vw, vh);
+        const double now = NowSeconds();
 
         if (pointerCount > state.maxPointersInGesture) {
             state.maxPointersInGesture = pointerCount;
         }
+
+        auto clamp01 = [](float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); };
 
         if (state.settings.trackpadMode) {
             if (action == 0) { // ACTION_DOWN
@@ -162,46 +166,59 @@ Java_com_deskbox_app_NativeBridge_nativeTouchEvent(
                 state.touchDownTime = now;
                 state.maxPointersInGesture = pointerCount;
                 state.draggingActive = false;
+                state.twoFingerLastY = y;
+                state.twoFingerScrollAccum = 0.0f;
+            } else if (action == 5) { // ACTION_POINTER_DOWN (2nd finger)
+                state.twoFingerLastY = y;
+                state.twoFingerScrollAccum = 0.0f;
             } else if (action == 2) { // ACTION_MOVE
-                float rawDx = x - state.lastTouchX;
-                float rawDy = y - state.lastTouchY;
-                state.lastTouchX = x;
-                state.lastTouchY = y;
+                if (pointerCount >= 2) {
+                    float dy = y - state.twoFingerLastY;
+                    state.twoFingerLastY = y;
+                    state.twoFingerScrollAccum += dy;
+                    const float step = 28.0f * state.uiScale;
+                    int px = static_cast<int>(state.cursorX * vw);
+                    int py = static_cast<int>(state.cursorY * vh);
+                    while (state.twoFingerScrollAccum >= step) {
+                        vnc.SendScroll(px, py, true);
+                        state.twoFingerScrollAccum -= step;
+                    }
+                    while (state.twoFingerScrollAccum <= -step) {
+                        vnc.SendScroll(px, py, false);
+                        state.twoFingerScrollAccum += step;
+                    }
+                } else {
+                    float rawDx = x - state.lastTouchX;
+                    float rawDy = y - state.lastTouchY;
+                    state.lastTouchX = x;
+                    state.lastTouchY = y;
 
-                // Smooth acceleration curve: ultra-precise for tiny drags, snappy across full screen!
-                float speedMag = std::sqrt(rawDx * rawDx + rawDy * rawDy);
-                float accel = 1.0f + (speedMag / (24.0f * state.uiScale));
-                if (accel > 2.2f) accel = 2.2f;
+                    float speedMag = std::sqrt(rawDx * rawDx + rawDy * rawDy);
+                    float accel = 1.0f + (speedMag / (24.0f * state.uiScale));
+                    if (accel > 2.2f) accel = 2.2f;
 
-                float normDx = (rawDx * state.settings.mouseSensitivity * accel) / fw;
-                float normDy = (rawDy * state.settings.mouseSensitivity * accel) / fh;
-                state.cursorX += normDx;
-                state.cursorY += normDy;
-                if (state.cursorX < 0.0f) state.cursorX = 0.0f;
-                if (state.cursorX > 1.0f) state.cursorX = 1.0f;
-                if (state.cursorY < 0.0f) state.cursorY = 0.0f;
-                if (state.cursorY > 1.0f) state.cursorY = 1.0f;
+                    state.cursorX = clamp01(state.cursorX + (rawDx * state.settings.mouseSensitivity * accel) / vr.w());
+                    state.cursorY = clamp01(state.cursorY + (rawDy * state.settings.mouseSensitivity * accel) / vr.h());
 
-                // Rate-limit RFB SendPointer (~80Hz) for zero stutter!
-                if (vnc.IsConnected() && vw > 0 && vh > 0 && (now - state.lastPointerSendTime) >= 0.012) {
-                    vnc.SendPointer(static_cast<int>(state.cursorX * vw),
-                                    static_cast<int>(state.cursorY * vh),
-                                    state.draggingActive ? 1 : 0);
-                    state.lastPointerSendTime = now;
+                    // 100 Hz smooth pointer streaming
+                    if ((now - state.lastPointerSendTime) >= 0.010) {
+                        vnc.SendPointer(static_cast<int>(state.cursorX * vw),
+                                        static_cast<int>(state.cursorY * vh),
+                                        state.draggingActive ? 1 : 0);
+                        state.lastPointerSendTime = now;
+                    }
                 }
             } else if (action == 1 || action == 3) { // ACTION_UP / CANCEL
                 float moved = std::sqrt((x - state.touchDownX) * (x - state.touchDownX) +
                                         (y - state.touchDownY) * (y - state.touchDownY));
                 double held = now - state.touchDownTime;
-                if (vnc.IsConnected() && vw > 0 && vh > 0 && action == 1) {
+                if (action == 1) {
                     int px = static_cast<int>(state.cursorX * vw);
                     int py = static_cast<int>(state.cursorY * vh);
-                    if (state.maxPointersInGesture >= 2 && held < 0.45) {
-                        // Two-finger tap -> Right Click!
+                    if (state.maxPointersInGesture >= 2 && held < 0.45 && std::abs(state.twoFingerScrollAccum) < 12.0f) {
                         vnc.SendPointer(px, py, 4);
                         vnc.SendPointer(px, py, 0);
-                    } else if (moved < 16.0f * state.uiScale && held < 0.28) {
-                        // Quick crisp tap -> Left Click!
+                    } else if (moved < 16.0f * state.uiScale && held < 0.30) {
                         vnc.SendPointer(px, py, 1);
                         vnc.SendPointer(px, py, 0);
                     }
@@ -210,19 +227,70 @@ Java_com_deskbox_app_NativeBridge_nativeTouchEvent(
                 state.maxPointersInGesture = 0;
             }
         } else {
-            // Direct touch mode
-            state.cursorX = x / fw;
-            state.cursorY = y / fh;
-            if (state.cursorX < 0.0f) state.cursorX = 0.0f;
-            if (state.cursorX > 1.0f) state.cursorX = 1.0f;
-            if (state.cursorY < 0.0f) state.cursorY = 0.0f;
-            if (state.cursorY > 1.0f) state.cursorY = 1.0f;
-            if (vnc.IsConnected() && vw > 0 && vh > 0) {
-                int px = static_cast<int>(state.cursorX * vw);
-                int py = static_cast<int>(state.cursorY * vh);
-                uint8_t mask = (action == 0 || action == 2) ? 1 : 0;
-                state.draggingActive = (mask == 1);
-                vnc.SendPointer(px, py, mask);
+            // FAST Direct Touch Mode: pixel-exact clicks, drags, 2-finger scroll & right-click!
+            float nx = clamp01((x - vr.x0) / vr.w());
+            float ny = clamp01((y - vr.y0) / vr.h());
+            int px = static_cast<int>(nx * vw);
+            int py = static_cast<int>(ny * vh);
+
+            if (action == 0) { // ACTION_DOWN
+                state.cursorX = nx;
+                state.cursorY = ny;
+                state.renderCursorX = nx;
+                state.renderCursorY = ny;
+                state.touchDownX = x;
+                state.touchDownY = y;
+                state.touchDownTime = now;
+                state.maxPointersInGesture = pointerCount;
+                state.twoFingerLastY = y;
+                state.twoFingerScrollAccum = 0.0f;
+                uint8_t btn = state.rightClickLock ? 4 : 1;
+                state.draggingActive = true;
+                vnc.SendPointer(px, py, btn);
+            } else if (action == 5) { // ACTION_POINTER_DOWN (2nd finger -> release left drag, start scroll/right-click)
+                vnc.SendPointer(px, py, 0);
+                state.draggingActive = false;
+                state.twoFingerLastY = y;
+                state.twoFingerScrollAccum = 0.0f;
+            } else if (action == 2) { // ACTION_MOVE
+                if (pointerCount >= 2) {
+                    float dy = y - state.twoFingerLastY;
+                    state.twoFingerLastY = y;
+                    state.twoFingerScrollAccum += dy;
+                    const float step = 28.0f * state.uiScale;
+                    while (state.twoFingerScrollAccum >= step) {
+                        vnc.SendScroll(px, py, true);
+                        state.twoFingerScrollAccum -= step;
+                    }
+                    while (state.twoFingerScrollAccum <= -step) {
+                        vnc.SendScroll(px, py, false);
+                        state.twoFingerScrollAccum += step;
+                    }
+                } else if (state.maxPointersInGesture < 2) {
+                    state.cursorX = nx;
+                    state.cursorY = ny;
+                    state.renderCursorX = nx;
+                    state.renderCursorY = ny;
+                    if ((now - state.lastPointerSendTime) >= 0.010) {
+                        uint8_t btn = state.rightClickLock ? 4 : 1;
+                        vnc.SendPointer(px, py, btn);
+                        state.lastPointerSendTime = now;
+                    }
+                }
+            } else if (action == 1 || action == 3) { // ACTION_UP / CANCEL
+                double held = now - state.touchDownTime;
+                if (action == 1 && state.maxPointersInGesture >= 2 && held < 0.45 &&
+                    std::abs(state.twoFingerScrollAccum) < 12.0f) {
+                    vnc.SendPointer(px, py, 4);
+                    vnc.SendPointer(px, py, 0);
+                } else {
+                    vnc.SendPointer(px, py, 0);
+                }
+                if (state.rightClickLock && action == 1) {
+                    state.rightClickLock = false;
+                }
+                state.draggingActive = false;
+                state.maxPointersInGesture = 0;
             }
         }
     }
@@ -230,8 +298,45 @@ Java_com_deskbox_app_NativeBridge_nativeTouchEvent(
 
 JNIEXPORT void JNICALL
 Java_com_deskbox_app_NativeBridge_nativeScrollEvent(JNIEnv*, jobject, jfloat dx, jfloat dy) {
-    if (!deskbox::GetAppState().initialized) return;
+    auto& state = deskbox::GetAppState();
+    if (!state.initialized) return;
     ImGui::GetIO().AddMouseWheelEvent(dx, dy);
+    auto& vnc = deskbox::GetVncClient();
+    if (state.sessionRunning && vnc.IsConnected() && std::abs(dy) > 0.01f) {
+        vnc.SendScroll(static_cast<int>(state.cursorX * vnc.FrameWidth()),
+                       static_cast<int>(state.cursorY * vnc.FrameHeight()),
+                       dy > 0.0f);
+    }
+}
+
+static uint32_t AndroidKeyToX11Keysym(int keyCode) {
+    switch (keyCode) {
+        case 67:  return 0xFF08; // KEYCODE_DEL -> XK_BackSpace
+        case 66:  return 0xFF0D; // KEYCODE_ENTER -> XK_Return
+        case 62:  return 0x0020; // KEYCODE_SPACE -> XK_space
+        case 61:  return 0xFF09; // KEYCODE_TAB -> XK_Tab
+        case 111: return 0xFF1B; // KEYCODE_ESCAPE -> XK_Escape
+        case 112: return 0xFFFF; // KEYCODE_FORWARD_DEL -> XK_Delete
+        case 122: return 0xFF50; // KEYCODE_MOVE_HOME -> XK_Home
+        case 123: return 0xFF57; // KEYCODE_MOVE_END -> XK_End
+        case 92:  return 0xFF55; // KEYCODE_PAGE_UP -> XK_Page_Up
+        case 93:  return 0xFF56; // KEYCODE_PAGE_DOWN -> XK_Page_Down
+        case 19:  return 0xFF52; // KEYCODE_DPAD_UP -> XK_Up
+        case 20:  return 0xFF54; // KEYCODE_DPAD_DOWN -> XK_Down
+        case 21:  return 0xFF51; // KEYCODE_DPAD_LEFT -> XK_Left
+        case 22:  return 0xFF53; // KEYCODE_DPAD_RIGHT -> XK_Right
+        case 113: return 0xFFE3; // KEYCODE_CTRL_LEFT -> XK_Control_L
+        case 114: return 0xFFE4; // KEYCODE_CTRL_RIGHT -> XK_Control_R
+        case 57:  return 0xFFE9; // KEYCODE_ALT_LEFT -> XK_Alt_L
+        case 58:  return 0xFFEA; // KEYCODE_ALT_RIGHT -> XK_Alt_R
+        case 59:  return 0xFFE1; // KEYCODE_SHIFT_LEFT -> XK_Shift_L
+        case 60:  return 0xFFE2; // KEYCODE_SHIFT_RIGHT -> XK_Shift_R
+        default:
+            if (keyCode >= 131 && keyCode <= 142) {
+                return static_cast<uint32_t>(0xFFBE + (keyCode - 131)); // F1..F12
+            }
+            return 0;
+    }
 }
 
 JNIEXPORT void JNICALL
@@ -242,12 +347,13 @@ Java_com_deskbox_app_NativeBridge_nativeKeyEvent(JNIEnv*, jobject, jint keyCode,
     if (keyCode == 67) io.AddKeyEvent(ImGuiKey_Backspace, isDown);
     else if (keyCode == 66) io.AddKeyEvent(ImGuiKey_Enter, isDown);
     else if (keyCode == 62) io.AddKeyEvent(ImGuiKey_Space, isDown);
+    else if (keyCode == 61) io.AddKeyEvent(ImGuiKey_Tab, isDown);
+    else if (keyCode == 111) io.AddKeyEvent(ImGuiKey_Escape, isDown);
 
     auto& vnc = deskbox::GetVncClient();
     if (state.sessionRunning && vnc.IsConnected()) {
-        if (keyCode == 67) vnc.SendKey(0xFF08, isDown);      // XK_BackSpace
-        else if (keyCode == 66) vnc.SendKey(0xFF0D, isDown); // XK_Return
-        else if (keyCode == 62) vnc.SendKey(0x0020, isDown); // XK_space
+        uint32_t sym = AndroidKeyToX11Keysym(static_cast<int>(keyCode));
+        if (sym != 0) vnc.SendKey(sym, isDown);
     }
 }
 

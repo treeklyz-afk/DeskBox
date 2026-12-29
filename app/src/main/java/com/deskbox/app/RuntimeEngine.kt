@@ -150,34 +150,54 @@ class RuntimeEngine(
                 if (resolvedId.contains("ubuntu")) "startxfce4" else "startlxqt"
             }
 
+            // Prepare real DNS + localhost files so apt update, curl, localhost servers & browsing work inside PRoot!
+            ensureLinuxNetworkFiles()
+
             // Bulletproof PRoot + TigerVNC Xvnc boot script:
             // Keeps Xvnc alive in foreground with `wait $VNC_PID` so D-Bus warnings never kill the desktop!
             val bootScript = buildString {
                 append("rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true; ")
-                append("mkdir -p /tmp/.X11-unix /tmp/runtime-root /run/dbus /dev/shm; ")
+                append("mkdir -p /tmp/.X11-unix /tmp/runtime-root /run/dbus /dev/shm /etc/profile.d; ")
                 append("chmod 1777 /tmp /tmp/.X11-unix /dev/shm 2>/dev/null || true; ")
                 append("chmod 700 /tmp/runtime-root 2>/dev/null || true; ")
                 append("[ -s /etc/machine-id ] || dbus-uuidgen > /etc/machine-id 2>/dev/null || echo '0123456789abcdef0123456789abcdef' > /etc/machine-id; ")
                 append("export XDG_RUNTIME_DIR=/tmp/runtime-root; ")
+                append("export XDG_SESSION_TYPE=x11; ")
+                append("export NO_AT_BRIDGE=1; ")
+                append("export QT_X11_NO_MITSHM=1; ")
+                append("export GDK_CORE_DEVICE_EVENTS=1; ")
+                append("export MOZ_DISABLE_CONTENT_SANDBOX=1; ")
                 append("export LANG=C.UTF-8; ")
                 append("export DISPLAY=:1; ")
+                append("cat > /etc/profile.d/deskbox.sh << 'EOF'\n")
+                append("export DISPLAY=:1\n")
+                append("export XDG_RUNTIME_DIR=/tmp/runtime-root\n")
+                append("export QT_X11_NO_MITSHM=1\n")
+                append("export NO_AT_BRIDGE=1\n")
+                append("export MOZ_DISABLE_CONTENT_SANDBOX=1\n")
+                append("export PATH=/opt/deskbox/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n")
+                append("EOF\n")
+                append("chmod +x /etc/profile.d/deskbox.sh 2>/dev/null || true; ")
                 append("VNCBIN=\$(command -v Xtigervnc || command -v Xvnc || true); ")
                 append("if [ -z \"\$VNCBIN\" ]; then ")
                 append("  echo '[Error] Xtigervnc/Xvnc missing inside rootfs. Re-install pack from Tools tab.'; ")
                 append("  exit 127; ")
                 append("fi; ")
                 append("echo \"[DeskBox] Starting \$VNCBIN :1 ($realRes)...\"; ")
-                append("\$VNCBIN :1 -geometry $realRes -depth 24 -rfbport 5901 -SecurityTypes None -localhost=yes -nolisten tcp -pn & ")
+                append("\$VNCBIN :1 -geometry $realRes -depth 24 -rfbport 5901 -SecurityTypes None -localhost=yes -nolisten tcp -pn -br -AlwaysShared & ")
                 append("VNC_PID=\$!; ")
-                append("sleep 1.4; ")
-                append("command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#10244a' 2>/dev/null || true; ")
-                append("echo \"[DeskBox] Starting desktop session: $sessionCmd...\"; ")
+                append("for i in 1 2 3 4 5 6 7 8 9 10 11 12; do ")
+                append("  [ -S /tmp/.X11-unix/X1 ] && break; ")
+                append("  sleep 0.25; ")
+                append("done; ")
+                append("command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#0c1830' 2>/dev/null || true; ")
+                append("echo \"[DeskBox] Starting real desktop session: $sessionCmd...\"; ")
                 append("if command -v dbus-launch >/dev/null 2>&1; then ")
-                append("  (dbus-launch --exit-with-session $sessionCmd || openbox || xterm) & ")
+                append("  (dbus-launch --exit-with-session $sessionCmd || startxfce4 || startlxqt || openbox || xterm) & ")
                 append("else ")
-                append("  ($sessionCmd || openbox || xterm) & ")
+                append("  ($sessionCmd || startxfce4 || startlxqt || openbox || xterm) & ")
                 append("fi; ")
-                append("echo \"[DeskBox] Xvnc ready (PID \$VNC_PID). Streaming to screen...\"; ")
+                append("echo \"[DeskBox] Xvnc ready (PID \$VNC_PID). Connecting real desktop display...\"; ")
                 append("wait \$VNC_PID")
             }
 
@@ -198,23 +218,35 @@ class RuntimeEngine(
         }
     }
 
+    private fun ensureLinuxNetworkFiles(): Pair<File, File> {
+        val resolv = File(context.filesDir, "etc_resolv.conf")
+        runCatching {
+            resolv.writeText("nameserver 8.8.8.8\nnameserver 1.1.1.1\nnameserver 8.8.4.4\n")
+        }
+        val hosts = File(context.filesDir, "etc_hosts")
+        runCatching {
+            hosts.writeText("127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n")
+        }
+        return resolv to hosts
+    }
+
     private fun launchVncWatcher(port: Int) {
         scope.launch {
-            onLog("[Display] Connecting to framebuffer 127.0.0.1:$port...")
-            for (i in 1..60) {
+            onLog("[Display] Connecting to real Linux display 127.0.0.1:$port...")
+            for (i in 1..160) {
                 if (!isRunning) return@launch
                 val open = runCatching {
                     Socket().use { sock ->
-                        sock.connect(InetSocketAddress("127.0.0.1", port), 350)
+                        sock.connect(InetSocketAddress("127.0.0.1", port), 250)
                         true
                     }
                 }.getOrDefault(false)
                 if (open) {
-                    onLog("[Display] Live Desktop connected! Enjoy full desktop mode.")
+                    onLog("[Display] Real Linux Desktop connected!")
                     onVncConnect("127.0.0.1", port)
                     return@launch
                 }
-                delay(450L)
+                delay(250L)
             }
             onLog("[Display] Xvnc did not open port $port yet. Check logs or tap Retry Boot.")
         }
@@ -375,15 +407,23 @@ class RuntimeEngine(
     ): List<String> {
         val nativeLibDir = context.applicationInfo.nativeLibraryDir
         val shmDir = File(context.cacheDir, "shm").apply { mkdirs() }.absolutePath
+        val (resolvFile, hostsFile) = ensureLinuxNetworkFiles()
         val envInit = buildString {
             append("export HOME=/root; ")
+            append("export DISPLAY=:1; ")
+            append("export LANG=C.UTF-8; ")
+            append("export QT_X11_NO_MITSHM=1; ")
+            append("export NO_AT_BRIDGE=1; ")
+            append("export MOZ_DISABLE_CONTENT_SANDBOX=1; ")
+            append("export XDG_RUNTIME_DIR=/tmp/runtime-root; ")
             append("export PATH=/opt/deskbox/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ")
             append("export BOX64_DYNAREC=${if (box64Dynarec) "1" else "0"}; ")
             append("export BOX64_NOBANNER=1; ")
             if (gpuMode.contains("Turnip", ignoreCase = true)) {
                 append("export MESA_LOADER_DRIVER_OVERRIDE=zink; export TU_DEBUG=noconform; ")
             } else if (gpuMode.contains("VirGL", ignoreCase = true)) {
-                append("export GALLIUM_DRIVER=virpipe; export MESA_GL_VERSION_OVERRIDE=4.0; ")
+                // Only enable virpipe if a live VirGL socket exists; otherwise keep stable Mesa llvmpipe (prevents Mali-G68 crashes!)
+                append("if [ -S /tmp/.virgl_test ]; then export GALLIUM_DRIVER=virpipe; export MESA_GL_VERSION_OVERRIDE=4.0; fi; ")
             }
             if (audioEnabled) {
                 append("export PULSE_SERVER=127.0.0.1; ")
@@ -399,6 +439,8 @@ class RuntimeEngine(
             "-b", "/proc",
             "-b", "/sys",
             "-b", "$shmDir:/dev/shm",
+            "-b", "${resolvFile.absolutePath}:/etc/resolv.conf",
+            "-b", "${hostsFile.absolutePath}:/etc/hosts",
             "-b", "$nativeLibDir:/opt/deskbox/bin",
             "-b", "$sharedDir:/root/Shared_SDCard"
         )

@@ -111,10 +111,10 @@ void RenderHomeTab(AppState& state, float contentHeight) {
         ImGui::PopTextWrapPos();
 
         // Big purple glowing pill button: Enter Desktop
-        ImGui::SetCursorScreenPos(ImVec2(cPos.x + 8.0f * s, cPos.y + 142.0f * s));
+        const PackageInfo* desk = FindInstalledDesktop(state);
+        ImGui::SetCursorScreenPos(ImVec2(cPos.x + 8.0f * s, cPos.y + 136.0f * s));
         if (theme::DrawGradientPillButton("##hero_enter_desktop", "Enter Desktop",
-                                           ImVec2(innerW - 16.0f * s, 52.0f * s), s)) {
-            const PackageInfo* desk = FindInstalledDesktop(state);
+                                           ImVec2(innerW - 16.0f * s, 50.0f * s), s)) {
             const char* id = desk ? desk->id.c_str() : "debian12-lxqt";
             const char* cmdName = desk ? desk->desktopCmd.c_str() : "startlxqt";
             std::string cmd = std::string("LAUNCH_DESKTOP|") + id + "|" + cmdName + "|" +
@@ -123,6 +123,12 @@ void RenderHomeTab(AppState& state, float contentHeight) {
                               (state.settings.audioEnabled ? "1" : "0") + "|" +
                               (state.settings.box64Dynarec ? "1" : "0");
             state.PushAction(cmd);
+        }
+        ImGui::SetCursorScreenPos(ImVec2(cPos.x + 12.0f * s, cPos.y + 194.0f * s));
+        if (desk) {
+            ImGui::TextColored(p.emerald, "[OK] Real %s Ready (Offline)", desk->name.c_str());
+        } else {
+            ImGui::TextColored(p.amber, "[!] Tap Enter Desktop to Download Real Debian/Ubuntu");
         }
     }
     theme::EndCard();

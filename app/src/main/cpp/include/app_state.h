@@ -66,9 +66,18 @@ struct AppSettings {
     int crosshairStyle = 0;   // 0=Precision Crosshair, 1=PC Arrow, 2=Hybrid Dot
     bool audioEnabled = true;
     bool box64Dynarec = true;
-    bool trackpadMode = true; // true=Smooth Trackpad, false=Direct Touch
+    bool trackpadMode = false; // false=Fast Direct Touch (default), true=Smooth Trackpad/Crosshair
     bool showTouchButtons = true;
     float mouseSensitivity = 1.45f;
+};
+
+struct VncRect {
+    float x0 = 0.0f;
+    float y0 = 0.0f;
+    float x1 = 1.0f;
+    float y1 = 1.0f;
+    float w() const { return (x1 - x0) > 1.0f ? (x1 - x0) : 1.0f; }
+    float h() const { return (y1 - y0) > 1.0f ? (y1 - y0) : 1.0f; }
 };
 
 struct AppState {
@@ -110,8 +119,8 @@ struct AppState {
     std::string sessionName;
     float fps = 60.0f;
 
-    // Smooth crosshair / cursor state
-    float cursorX = 0.5f;        // target normalized [0..1]
+    // Smooth crosshair / touch & modifier state for real Linux X11 desktop
+    float cursorX = 0.5f;        // target normalized [0..1] inside VNC framebuffer
     float cursorY = 0.5f;
     float renderCursorX = 0.5f;  // interpolated smooth visual position
     float renderCursorY = 0.5f;
@@ -123,11 +132,47 @@ struct AppState {
     bool draggingActive = false;
     int maxPointersInGesture = 0;
     double lastPointerSendTime = 0.0;
+    float twoFingerScrollAccum = 0.0f;
+    float twoFingerLastY = 0.0f;
+    bool rightClickLock = false;
+    bool modCtrl = false;
+    bool modAlt = false;
+    bool modShift = false;
 
-    // Live desktop overlays
-    float desktopToastTimer = 0.0f; // > 0 shows "Desktop Mode Activated!" pill
+    // Live real Linux desktop overlay state
+    float desktopToastTimer = 0.0f;
     bool desktopDockVisible = true;
+    bool controlBarExpanded = false;
+    bool showLogDrawer = false;
     bool desktopFullscreen = false;
+
+    VncRect ComputeVncRect(int vncW, int vncH) const {
+        VncRect r;
+        float left = safeLeft;
+        float top = 0.0f;
+        float right = static_cast<float>(width) - safeRight;
+        float bottom = static_cast<float>(height);
+        float availW = (right - left) > 1.0f ? (right - left) : static_cast<float>(width);
+        float availH = (bottom - top) > 1.0f ? (bottom - top) : static_cast<float>(height);
+        if (vncW <= 0 || vncH <= 0) {
+            r.x0 = left; r.y0 = top; r.x1 = left + availW; r.y1 = top + availH;
+            return r;
+        }
+        float vncAspect = static_cast<float>(vncW) / static_cast<float>(vncH);
+        float scrAspect = availW / availH;
+        float drawW = availW;
+        float drawH = availH;
+        if (scrAspect > vncAspect) {
+            drawW = availH * vncAspect;
+        } else {
+            drawH = availW / vncAspect;
+        }
+        r.x0 = left + (availW - drawW) * 0.5f;
+        r.y0 = top + (availH - drawH) * 0.5f;
+        r.x1 = r.x0 + drawW;
+        r.y1 = r.y0 + drawH;
+        return r;
+    }
 
     // Data synced from Kotlin
     TelemetryInfo telemetry;

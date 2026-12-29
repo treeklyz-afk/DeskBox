@@ -51,7 +51,7 @@ struct DesktopOsState {
     bool altTabOpen = false;
     int activeWorkspace = 0;
     int wallpaperIdx = 0; // 0=#080D18 Navy, 1=Violet Aurora, 2=Cyber Teal, 3=Obsidian
-    bool showX11Layer = false; // true = show live Xvnc Linux GUI fullscreen
+    bool showX11Layer = true; // true = show REAL Linux X11/Xvnc desktop fullscreen directly!
     int focusedApp = -1;
     int zCounter = 1;
     int selectedIcon = -1;

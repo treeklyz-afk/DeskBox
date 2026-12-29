@@ -97,11 +97,11 @@ void RenderModals(AppState& state) {
         ImGui::Begin("##about_modal", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
         ImGui::SetWindowFontScale(1.22f);
-        ImGui::TextColored(p.accent, "ZX Desktop OS v2.0.0");
+        ImGui::TextColored(p.accent, "ZX Desktop OS v2.1.0");
         ImGui::SetWindowFontScale(1.0f);
         ImGui::TextColored(p.emerald, "Powered by ZX Studio");
         ImGui::Separator();
-        ImGui::TextWrapped("Native C++20/17 + Dear ImGui (OpenGL ES 3.0)\nEngine: Pure-NDK 16KB PRoot + Box64 v0.4.4 + Wine 11.23\nApps: File Manager, Terminal, Task Manager, Editor, Calculator, App Center, Wine Wizard, Settings\nDevice: %s (%s)",
+        ImGui::TextWrapped("Direct Real Linux Mode (Debian 12 LXQt / Ubuntu 24.04 XFCE)\nFast RFB/CopyRect + Dirty-Rect GLES3 + Direct Touch / 2-Finger Scroll\nEngine: Pure-NDK 16KB PRoot + Box64 v0.4.4 + Wine 11.23\nDevice: %s (%s)",
                            state.telemetry.deviceModel.c_str(), state.telemetry.abi.c_str());
         ImGui::Dummy(ImVec2(0, 10.0f * s));
         if (ImGui::Button("Close", ImVec2(-1.0f, 38.0f * s))) {
