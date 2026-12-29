@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.DeskBox" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#0F141C</item>
+        <item name="android:statusBarColor">#0F141C</item>
+        <item name="android:navigationBarColor">#0B0F16</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="colorPrimary">#22D3EE</item>
+        <item name="colorAccent">#22D3EE</item>
+    </style>
+</resources>

@@ -1,0 +1,36 @@
+name: Publish Runtime Packs (Optional)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "GitHub Release tag for online runtime packs"
+        required: true
+        default: "packs-v1"
+
+permissions:
+  contents: write
+
+jobs:
+  build-base-packs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Ubuntu Base 24.04 ARM64 & prepare pack metadata
+        run: |
+          mkdir -p packs
+          curl -fL "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04-base-arm64.tar.gz" -o packs/ubuntu24-base-arm64.tar.gz || true
+          ls -lh packs/
+
+      - name: Create/Update packs release if files exist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -n "$(ls -A packs 2>/dev/null)" ]; then
+            gh release view "${{ inputs.release_tag }}" || gh release create "${{ inputs.release_tag }}" --title "DeskBox Online Packs (${{ inputs.release_tag }})" --notes "Online rootfs & runtime packs for DeskBox Android."
+            gh release upload "${{ inputs.release_tag }}" packs/* --clobber
+          else
+            echo "No pack files produced; upload custom rootfs/wine/turnip .tar.xz assets directly to release ${{ inputs.release_tag }}."
+          fi

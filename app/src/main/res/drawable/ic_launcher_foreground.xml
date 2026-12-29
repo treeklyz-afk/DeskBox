@@ -1,0 +1,30 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Isometric Cyan Cube matching DeskBox branding -->
+    <path
+        android:pathData="M54,24 L78,38 L78,68 L54,82 L30,68 L30,38 Z"
+        android:fillColor="#152230"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="4"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M54,52 L54,82 M54,52 L78,38 M54,52 L30,38"
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round" />
+    <!-- Terminal prompt inside left face -->
+    <path
+        android:pathData="M37,51 L43,56 L37,61"
+        android:strokeColor="#10B981"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M45,62 L50,62"
+        android:strokeColor="#10B981"
+        android:strokeWidth="3"
+        android:strokeLineCap="round" />
+</vector>

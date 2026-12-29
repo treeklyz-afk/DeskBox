@@ -1,0 +1,26 @@
+# Gradle / Android
+*.iml
+.gradle/
+local.properties
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+build/
+app/build/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# CMake / NDK temp
+CMakeFiles/
+CMakeCache.txt
+*.o
+*.so.bak
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+*~
