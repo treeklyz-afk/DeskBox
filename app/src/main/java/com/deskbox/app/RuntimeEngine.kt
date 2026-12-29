@@ -142,8 +142,8 @@ class RuntimeEngine(
                     append("export DISPLAY=:1; ")
                     append("if command -v Xtigervnc >/dev/null 2>&1 || command -v Xvnc >/dev/null 2>&1; then ")
                     append("VNCBIN=$(command -v Xtigervnc || command -v Xvnc); ")
-                    append("echo \"[DeskBox] Starting $VNCBIN on :1 ($realRes)...\"; ")
-                    append("$VNCBIN :1 -geometry $realRes -depth 24 -rfbport 5901 -SecurityTypes None -localhost yes -nolisten tcp & ")
+                    append("echo \"[DeskBox] Starting \$VNCBIN on :1 ($realRes)...\"; ")
+                    append("\$VNCBIN :1 -geometry $realRes -depth 24 -rfbport 5901 -SecurityTypes None -localhost yes -nolisten tcp & ")
                     append("sleep 1.2; ")
                     append("echo \"[DeskBox] Launching $sessionCmd...\"; ")
                     append("if [ -x /root/.xstartup ]; then exec /root/.xstartup; else exec dbus-launch --exit-with-session $sessionCmd; fi; ")
@@ -222,7 +222,7 @@ class RuntimeEngine(
                     append("mkdir -p /tmp/.X11-unix /tmp/runtime-root; chmod 1777 /tmp /tmp/.X11-unix; ")
                     append("export DISPLAY=:1; export WINEPREFIX=/root/.wine; ")
                     append("VNCBIN=$(command -v Xtigervnc || command -v Xvnc); ")
-                    append("if [ -n \"$VNCBIN\" ]; then $VNCBIN :1 -geometry 1280x720 -depth 24 -rfbport 5901 -SecurityTypes None -localhost yes -nolisten tcp & sleep 1; fi; ")
+                    append("if [ -n \"\$VNCBIN\" ]; then \$VNCBIN :1 -geometry 1280x720 -depth 24 -rfbport 5901 -SecurityTypes None -localhost yes -nolisten tcp & sleep 1; fi; ")
                     append("exec /opt/deskbox/bin/libbox64.so \"$wineEntry\" \"${entry.exePath}\" ${entry.args}")
                 }
                 val cmd = buildProotCommand(
