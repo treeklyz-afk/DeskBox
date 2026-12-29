@@ -327,8 +327,9 @@ jobs:
           done
 
           echo "=== Packing single fast-extracting zx.tar.gz (native C zlib on Android!) ==="
-          tar -cf - -C /tmp/kali_out . | pigz -5 > packs/zx.tar.gz
-          rm -rf /tmp/kali_out /tmp/dl
+          sudo rm -rf /tmp/kali_out/run/systemd/dissect-root /tmp/kali_out/tmp/* /tmp/kali_out/var/tmp/* 2>/dev/null || true
+          sudo tar --exclude='./run/systemd/dissect-root' --warning=no-file-ignored -cf - -C /tmp/kali_out . | pigz -5 > packs/zx.tar.gz
+          sudo rm -rf /tmp/kali_out /tmp/dl
           ls -lh packs/zx.tar.gz
 
       - name: Generate packages-manifest.json with exact SHA-256
