@@ -114,24 +114,14 @@ void RenderBootSplash(AppState& state) {
 
     ImGui::Dummy(ImVec2(0, 12.0f * s));
 
-    // Pack selector
-    int debMb = FindPackSize(state, "debian12-lxqt", 192);
-    int ubuMb = FindPackSize(state, "ubuntu24-xfce", 112);
+    // Single Flagship Desktop Pack: Ubuntu 24.04 LTS Full
+    int ubuMb = FindPackSize(state, "ubuntu24-xfce", 280);
 
-    if (theme::BeginCard("##boot_pack", 178.0f * s, true, s)) {
-        ImGui::TextColored(theme::TextPrimary(), "Select Desktop OS Pack");
+    if (theme::BeginCard("##boot_pack", 164.0f * s, true, s)) {
+        ImGui::TextColored(theme::TextPrimary(), "Ubuntu 24.04 LTS Full (Offline Ready)");
         ImGui::PushTextWrapPos(ImGui::GetWindowWidth() - 18.0f * s);
-        ImGui::TextColored(theme::TextMuted(), "Downloads Desktop + Wine + Box64 + GPU Driver + DXVK:");
+        ImGui::TextColored(theme::TextMuted(), "Includes XFCE4, Firefox ESR Browser, Dev Tools, File Archives, Task Manager + Wine/Box64 .EXE handler (~%d MB). Download once, runs 100%% offline!", ubuMb);
         ImGui::PopTextWrapPos();
-        ImGui::Dummy(ImVec2(0, 4.0f * s));
-
-        char debLabel[64];
-        std::snprintf(debLabel, sizeof(debLabel), "Debian 12 + LXQt (%d MB) [Light]", debMb);
-        if (ImGui::RadioButton(debLabel, state.selectedBootPack == 0)) state.selectedBootPack = 0;
-
-        char ubuLabel[64];
-        std::snprintf(ubuLabel, sizeof(ubuLabel), "Ubuntu 24.04 + XFCE (%d MB) [Full]", ubuMb);
-        if (ImGui::RadioButton(ubuLabel, state.selectedBootPack == 1)) state.selectedBootPack = 1;
     }
     theme::EndCard();
 
@@ -139,9 +129,8 @@ void RenderBootSplash(AppState& state) {
 
     // Big glowing purple gradient setup button
     if (activePkg == nullptr) {
-        if (theme::DrawGradientPillButton("##btn_dl_all_boot", "Install All Resources", ImVec2(w, 50.0f * s), s)) {
-            const char* packId = (state.selectedBootPack == 0) ? "debian12-lxqt" : "ubuntu24-xfce";
-            state.PushAction(std::string("DOWNLOAD_ALL|") + packId);
+        if (theme::DrawGradientPillButton("##btn_dl_all_boot", "Install Ubuntu 24.04 Full + Tools", ImVec2(w, 50.0f * s), s)) {
+            state.PushAction("DOWNLOAD_ALL|ubuntu24-xfce");
         }
         ImGui::Dummy(ImVec2(0, 8.0f * s));
     }

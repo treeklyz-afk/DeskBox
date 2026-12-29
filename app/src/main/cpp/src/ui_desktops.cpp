@@ -89,14 +89,16 @@ void RenderDesktopsTab(AppState& state, float contentHeight) {
     ImGui::BeginChild("##desktops_scroll", ImVec2(0, contentHeight), false);
 
     ImGui::SetWindowFontScale(1.28f);
-    ImGui::TextColored(theme::TextPrimary(), "Desktop Environments");
+    ImGui::TextColored(theme::TextPrimary(), "Ubuntu Desktop");
     ImGui::SetWindowFontScale(1.0f);
-    ImGui::TextColored(theme::TextMuted(), "Choose an OS and launch fullscreen landscape mode");
+    ImGui::TextColored(theme::TextMuted(), "One full Linux desktop - runs 100%% offline after setup!");
 
     ImGui::Dummy(ImVec2(0, 8.0f * s));
-    RenderDesktopCard(state, "##card_deb", "debian12-lxqt", "Debian 12 | LXQt", "startlxqt", s);
-    ImGui::Dummy(ImVec2(0, 8.0f * s));
-    RenderDesktopCard(state, "##card_ubu", "ubuntu24-xfce", "Ubuntu 24.04 | XFCE", "startxfce4", s);
+    RenderDesktopCard(state, "##card_ubu", "ubuntu24-xfce", "Ubuntu 24.04 LTS | XFCE4 Full", "startxfce4", s);
+    ImGui::Dummy(ImVec2(0, 6.0f * s));
+    ImGui::PushTextWrapPos(ImGui::GetContentRegionAvail().x);
+    ImGui::TextColored(theme::Emerald(), "Internet is only needed for web browsing or installing new apps. Ubuntu, terminal, files, dev tools & installed apps/games work offline.");
+    ImGui::PopTextWrapPos();
 
     ImGui::Dummy(ImVec2(0, 12.0f * s));
     ImGui::TextColored(theme::TextMuted(), "QUICK SETTINGS");

@@ -735,12 +735,14 @@ void RenderDesktopOs(AppState& state) {
             ImGui::PopStyleColor(2);
         }
 
-        // Tiny collapsible floating control pill at top-right (keeps Debian panel completely unobstructed)
+        // Compact non-clipping floating controls at top-right (keeps Ubuntu panel unobstructed)
         const float pillRight = fw - state.safeRight - 8.0f * s;
         if (!state.controlBarExpanded) {
-            ImGui::SetNextWindowPos(ImVec2(pillRight - 56.0f * s, 8.0f * s), ImGuiCond_Always);
-            ImGui::SetNextWindowSize(ImVec2(56.0f * s, 32.0f * s), ImGuiCond_Always);
-            ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.08f, 0.16f, 0.62f));
+            // Twin 1-tap pills: [KB] (instant keyboard for Ubuntu Terminal/Browser) + [ZX] (full controls)
+            const float groupW = 104.0f * s;
+            ImGui::SetNextWindowPos(ImVec2(pillRight - groupW, 8.0f * s), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(groupW, 34.0f * s), ImGuiCond_Always);
+            ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.06f, 0.08f, 0.16f, 0.72f));
             ImGui::PushStyleColor(ImGuiCol_Border, p.accent);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f * s, 4.0f * s));
             ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.0f * s);
@@ -748,6 +750,10 @@ void RenderDesktopOs(AppState& state) {
             ImGui::Begin("##zx_pill_min", nullptr,
                          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
+            if (ImGui::Button("KB", ImVec2(44.0f * s, -1.0f))) {
+                state.PushAction("TOGGLE_KEYBOARD");
+            }
+            ImGui::SameLine(0, 4.0f * s);
             if (ImGui::Button("ZX", ImVec2(-1.0f, -1.0f))) {
                 state.controlBarExpanded = true;
             }
@@ -755,12 +761,15 @@ void RenderDesktopOs(AppState& state) {
             ImGui::PopStyleVar(3);
             ImGui::PopStyleColor(2);
         } else {
-            const float barW = std::min(fw - state.safeLeft - state.safeRight - 16.0f * s, 680.0f * s);
+            // Sleek 2-row compact glass dock (ZERO clipping on any phone width!)
+            const float availW = fw - state.safeLeft - state.safeRight - 16.0f * s;
+            const float barW = std::min(availW, 470.0f * s);
+            const float barH = 74.0f * s;
             ImGui::SetNextWindowPos(ImVec2(pillRight - barW, 8.0f * s), ImGuiCond_Always);
-            ImGui::SetNextWindowSize(ImVec2(barW, 42.0f * s), ImGuiCond_Always);
-            ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.07f, 0.14f, 0.90f));
+            ImGui::SetNextWindowSize(ImVec2(barW, barH), ImGuiCond_Always);
+            ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.07f, 0.14f, 0.92f));
             ImGui::PushStyleColor(ImGuiCol_Border, p.accent);
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f * s, 6.0f * s));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(7.0f * s, 6.0f * s));
             ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12.0f * s);
             ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.2f);
             ImGui::Begin("##zx_pill_bar", nullptr,
@@ -770,6 +779,7 @@ void RenderDesktopOs(AppState& state) {
             auto px = static_cast<int>(state.cursorX * vnc.FrameWidth());
             auto py = static_cast<int>(state.cursorY * vnc.FrameHeight());
 
+            // Row 1: Pointer, Keyboard & Modifier keys
             if (ImGui::SmallButton(state.settings.trackpadMode ? "Pad" : "Touch")) {
                 state.settings.trackpadMode = !state.settings.trackpadMode;
             }
@@ -797,7 +807,7 @@ void RenderDesktopOs(AppState& state) {
             ImGui::PushStyleColor(ImGuiCol_Button, state.modCtrl ? p.accent : p.bgCardAlt);
             if (ImGui::SmallButton("Ctrl")) {
                 state.modCtrl = !state.modCtrl;
-                vnc.SendKey(0xFFE3, state.modCtrl); // XK_Control_L
+                vnc.SendKey(0xFFE3, state.modCtrl);
             }
             ImGui::PopStyleColor();
 
@@ -805,37 +815,40 @@ void RenderDesktopOs(AppState& state) {
             ImGui::PushStyleColor(ImGuiCol_Button, state.modAlt ? p.accent : p.bgCardAlt);
             if (ImGui::SmallButton("Alt")) {
                 state.modAlt = !state.modAlt;
-                vnc.SendKey(0xFFE9, state.modAlt); // XK_Alt_L
+                vnc.SendKey(0xFFE9, state.modAlt);
             }
             ImGui::PopStyleColor();
 
             ImGui::SameLine(0, 4.0f * s);
-            if (ImGui::SmallButton("Esc")) {
-                vnc.SendKey(0xFF1B, true); vnc.SendKey(0xFF1B, false);
-            }
+            if (ImGui::SmallButton("Esc")) { vnc.SendKey(0xFF1B, true); vnc.SendKey(0xFF1B, false); }
             ImGui::SameLine(0, 4.0f * s);
-            if (ImGui::SmallButton("Tab")) {
-                vnc.SendKey(0xFF09, true); vnc.SendKey(0xFF09, false);
-            }
+            if (ImGui::SmallButton("Tab")) { vnc.SendKey(0xFF09, true); vnc.SendKey(0xFF09, false); }
             ImGui::SameLine(0, 4.0f * s);
             if (ImGui::SmallButton("^")) vnc.SendScroll(px, py, true);
-            ImGui::SameLine(0, 2.0f * s);
+            ImGui::SameLine(0, 3.0f * s);
             if (ImGui::SmallButton("v")) vnc.SendScroll(px, py, false);
 
-            ImGui::SameLine(0, 4.0f * s);
+            ImGui::Dummy(ImVec2(0, 2.0f * s));
+
+            // Row 2: Apps, Logs & Exit
             if (ImGui::SmallButton("Term")) {
-                bool isUbu = (installedDesk && installedDesk->id.find("ubuntu") != std::string::npos);
+                bool isUbu = (!installedDesk || installedDesk->id.find("ubuntu") != std::string::npos);
                 state.PushAction(isUbu ? "SHELL_CMD|DISPLAY=:1 xfce4-terminal &"
                                        : "SHELL_CMD|DISPLAY=:1 (qterminal || xterm) &");
+                state.PushAction("SHOW_KEYBOARD");
             }
-            ImGui::SameLine(0, 4.0f * s);
-            if (ImGui::SmallButton("Web")) {
-                state.PushAction("SHELL_CMD|DISPLAY=:1 sh -c 'if command -v firefox-esr >/dev/null; then firefox-esr & elif command -v firefox >/dev/null; then firefox & elif command -v chromium >/dev/null; then chromium --no-sandbox --disable-dev-shm-usage & else (qterminal || xfce4-terminal || xterm) -e sh -c \"echo Installing Firefox...; apt-get update && apt-get install -y firefox-esr && firefox-esr\"; fi'");
+            ImGui::SameLine(0, 5.0f * s);
+            if (ImGui::SmallButton("Browser")) {
+                state.PushAction("SHELL_CMD|DISPLAY=:1 sh -c 'if [ -x /usr/local/bin/zx-browser ]; then /usr/local/bin/zx-browser & elif command -v firefox-esr >/dev/null; then firefox-esr & elif command -v falkon >/dev/null; then falkon & elif command -v chromium >/dev/null; then chromium --no-sandbox --disable-dev-shm-usage & else xfce4-terminal -e sh -c \"echo Installing Browser...; apt-get update && apt-get install -y falkon && falkon\" & fi'");
             }
-            ImGui::SameLine(0, 4.0f * s);
+            ImGui::SameLine(0, 5.0f * s);
+            if (ImGui::SmallButton(".EXE")) {
+                state.PushAction("SHELL_CMD|DISPLAY=:1 sh -c 'if [ -x /usr/local/bin/zx-run-exe ]; then /usr/local/bin/zx-run-exe & else xfce4-terminal -e sh -c \"echo Install Wine+Box64 pack from Tools tab first; read\" & fi'");
+            }
+            ImGui::SameLine(0, 5.0f * s);
             if (ImGui::SmallButton("Log")) state.showLogDrawer = !state.showLogDrawer;
 
-            ImGui::SameLine(0, 4.0f * s);
+            ImGui::SameLine(0, 5.0f * s);
             ImGui::PushStyleColor(ImGuiCol_Button, p.danger);
             if (ImGui::SmallButton("Exit")) {
                 state.controlBarExpanded = false;
@@ -844,8 +857,8 @@ void RenderDesktopOs(AppState& state) {
             }
             ImGui::PopStyleColor();
 
-            ImGui::SameLine(0, 4.0f * s);
-            if (ImGui::SmallButton("X")) state.controlBarExpanded = false;
+            ImGui::SameLine(0, 5.0f * s);
+            if (ImGui::SmallButton("Hide")) state.controlBarExpanded = false;
 
             ImGui::End();
             ImGui::PopStyleVar(3);
@@ -866,12 +879,12 @@ void RenderDesktopOs(AppState& state) {
     }
 
     // =========================================================================
-    // STATE A / B: SETUP REQUIRED OR BOOTING REAL LINUX (NO FAKE DESKTOP!)
+    // STATE A / B: SETUP REQUIRED OR BOOTING REAL UBUNTU 24.04 FULL
     // =========================================================================
     DrawWallpaper(bg, fw, fh, 0);
 
     const float panelW = std::min(fw - state.safeLeft - state.safeRight - 36.0f * s, 680.0f * s);
-    const float panelH = std::min(fh - 28.0f * s, installedDesk ? 410.0f * s : 390.0f * s);
+    const float panelH = std::min(fh - 28.0f * s, installedDesk ? 410.0f * s : 380.0f * s);
     ImGui::SetNextWindowPos(ImVec2(state.safeLeft + (fw - state.safeLeft - state.safeRight - panelW) * 0.5f,
                                    (fh - panelH) * 0.5f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(panelW, panelH), ImGuiCond_Always);
@@ -882,13 +895,13 @@ void RenderDesktopOs(AppState& state) {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
 
     if (!installedDesk) {
-        // STATE A: NO real Linux rootfs installed yet -> prompt real download / extract!
+        // STATE A: Single flagship Ubuntu 24.04 LTS Full setup!
         ImGui::SetWindowFontScale(1.25f);
-        ImGui::TextColored(p.amber, "Real Linux Desktop Required");
+        ImGui::TextColored(p.accent, "Ubuntu 24.04 LTS Full Setup");
         ImGui::SetWindowFontScale(1.0f);
-        ImGui::TextColored(p.textMuted, "No fake desktop! Download Debian 12 LXQt or Ubuntu 24.04 XFCE once for offline use.");
+        ImGui::TextWrapped("Download once -> runs 100%% OFFLINE forever! Includes XFCE4, Firefox ESR Browser, Dev Tools, Archives & Wine .EXE handler.");
         ImGui::Separator();
-        ImGui::Dummy(ImVec2(0, 6.0f * s));
+        ImGui::Dummy(ImVec2(0, 8.0f * s));
 
         const PackageInfo* activePkg = nullptr;
         for (const auto& pk : state.packages) {
@@ -904,35 +917,24 @@ void RenderDesktopOs(AppState& state) {
                               activePkg->speedMbps, activePkg->progress * 100.0f);
             } else {
                 std::snprintf(ov, sizeof(ov), "%s | %.0f%%",
-                              activePkg->errorMsg.empty() ? "Extracting rootfs..." : activePkg->errorMsg.c_str(),
+                              activePkg->errorMsg.empty() ? "Extracting Ubuntu rootfs..." : activePkg->errorMsg.c_str(),
                               activePkg->progress * 100.0f);
             }
             ImGui::ProgressBar(activePkg->progress, ImVec2(-1.0f, 36.0f * s), ov);
             ImGui::Dummy(ImVec2(0, 8.0f * s));
-            ImGui::TextColored(p.emerald, "Saved permanently in /sdcard/DeskBox/Packs (offline reusable).");
+            ImGui::TextColored(p.emerald, "Saved permanently in /sdcard/DeskBox/Packs (offline ready).");
         } else {
-            const PackageInfo* deb = FindPackById(state, "debian12-lxqt");
             const PackageInfo* ubu = FindPackById(state, "ubuntu24-xfce");
-            char debLbl[96], ubuLbl[96];
-            std::snprintf(debLbl, sizeof(debLbl), "Debian 12 + LXQt (%d MB)%s",
-                          deb ? deb->sizeMb : 216,
-                          (deb && deb->status == 2) ? " [Saved/Paused]" : " [Recommended]");
-            std::snprintf(ubuLbl, sizeof(ubuLbl), "Ubuntu 24.04 + XFCE4 (%d MB)%s",
-                          ubu ? ubu->sizeMb : 111,
-                          (ubu && ubu->status == 2) ? " [Saved/Paused]" : "");
-
-            if (ImGui::RadioButton(debLbl, state.selectedBootPack == 0)) state.selectedBootPack = 0;
-            if (ImGui::RadioButton(ubuLbl, state.selectedBootPack == 1)) state.selectedBootPack = 1;
-
-            ImGui::Dummy(ImVec2(0, 10.0f * s));
-            const char* pickId = (state.selectedBootPack == 0) ? "debian12-lxqt" : "ubuntu24-xfce";
-            if (theme::DrawGradientPillButton("##btn_dl_real_linux", "Download Real Linux Desktop",
+            char btnLbl[96];
+            std::snprintf(btnLbl, sizeof(btnLbl), "Install Ubuntu 24.04 Full (%d MB)",
+                          ubu ? ubu->sizeMb : 280);
+            if (theme::DrawGradientPillButton("##btn_dl_ubu_full", btnLbl,
                                                ImVec2(ImGui::GetContentRegionAvail().x, 48.0f * s), s)) {
-                state.PushAction(std::string("DOWNLOAD|") + pickId);
+                state.PushAction("DOWNLOAD|ubuntu24-xfce");
             }
             ImGui::Dummy(ImVec2(0, 6.0f * s));
-            if (ImGui::Button("Install All Tools (Linux + Wine + Box64 + GPU)", ImVec2(-1.0f, 38.0f * s))) {
-                state.PushAction(std::string("DOWNLOAD_ALL|") + pickId);
+            if (ImGui::Button("Install All (Ubuntu + Wine/Box64 + GPU + DXVK)", ImVec2(-1.0f, 40.0f * s))) {
+                state.PushAction("DOWNLOAD_ALL|ubuntu24-xfce");
             }
         }
 

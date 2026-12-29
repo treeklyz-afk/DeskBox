@@ -17,7 +17,7 @@ void RenderPackagesTab(AppState& state, float contentHeight) {
     ImGui::PushStyleColor(ImGuiCol_Button, theme::Accent());
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
     if (ImGui::Button("Download All", ImVec2(106.0f * s, 32.0f * s))) {
-        state.PushAction("DOWNLOAD_ALL|debian12-lxqt");
+        state.PushAction("DOWNLOAD_ALL|ubuntu24-xfce");
     }
     ImGui::PopStyleColor(2);
     ImGui::SameLine();
@@ -42,7 +42,7 @@ void RenderPackagesTab(AppState& state, float contentHeight) {
         char cid[64];
         std::snprintf(cid, sizeof(cid), "##pkg_card_%zu", i);
         bool isActive = (pkg.status == 1 || pkg.status == 3);
-        float cardH = (isActive || pkg.status == 5) ? 140.0f * s : 116.0f * s;
+        float cardH = (isActive || pkg.status == 5) ? 156.0f * s : 134.0f * s;
 
         ImGui::PushID(static_cast<int>(i));
         if (theme::BeginCard(cid, cardH, pkg.recommended || isActive || pkg.status == 4, s)) {
@@ -125,6 +125,7 @@ void RenderPackagesTab(AppState& state, float contentHeight) {
         ImGui::Dummy(ImVec2(0, 6.0f * s));
     }
 
+    ImGui::Dummy(ImVec2(0, 16.0f * s));
     ImGui::EndChild();
 }
 

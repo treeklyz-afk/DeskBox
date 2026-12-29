@@ -41,6 +41,7 @@ class MainActivity : AppCompatActivity() {
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var telemetryJob: Job? = null
+    private var imeShown = false
 
     private val exePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -269,7 +270,7 @@ class MainActivity : AppCompatActivity() {
         when (parts.firstOrNull()) {
             "DOWNLOAD" -> parts.getOrNull(1)?.let { pkgManager.startDownload(it) }
             "DOWNLOAD_ALL" -> {
-                val desktopId = parts.getOrNull(1) ?: "debian12-lxqt"
+                val desktopId = parts.getOrNull(1) ?: "ubuntu24-xfce"
                 val isAdreno = telemetry.detectedGpuRenderer.lowercase().contains("adreno")
                 pkgManager.downloadAllTools(desktopId, isAdreno)
             }
@@ -277,8 +278,8 @@ class MainActivity : AppCompatActivity() {
             "UNINSTALL" -> parts.getOrNull(1)?.let { pkgManager.uninstallPackage(it) }
             "REFRESH_MANIFEST" -> pkgManager.refreshRemoteManifest()
             "LAUNCH_DESKTOP" -> {
-                val id = parts.getOrNull(1) ?: "debian12-lxqt"
-                val cmd = parts.getOrNull(2) ?: "startlxqt"
+                val id = parts.getOrNull(1) ?: "ubuntu24-xfce"
+                val cmd = parts.getOrNull(2) ?: "startxfce4"
                 val res = parts.getOrNull(3) ?: "1280x720"
                 val gpu = parts.getOrNull(4) ?: "Auto"
                 val audio = parts.getOrNull(5) == "1"
@@ -301,10 +302,22 @@ class MainActivity : AppCompatActivity() {
                 val cmd = raw.substringAfter("SHELL_CMD|", "")
                 if (cmd.isNotEmpty()) runtimeEngine.executeShellCommand(cmd)
             }
-            "TOGGLE_KEYBOARD" -> runOnUiThread {
+            "SHOW_KEYBOARD" -> runOnUiThread {
+                glView.requestFocus()
                 val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
-                @Suppress("DEPRECATION")
-                imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+                imm.showSoftInput(glView, InputMethodManager.SHOW_IMPLICIT)
+                imeShown = true
+            }
+            "TOGGLE_KEYBOARD" -> runOnUiThread {
+                glView.requestFocus()
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+                if (imeShown) {
+                    imm.hideSoftInputFromWindow(glView.windowToken, 0)
+                    imeShown = false
+                } else {
+                    imm.showSoftInput(glView, InputMethodManager.SHOW_IMPLICIT)
+                    imeShown = true
+                }
             }
             "REQUEST_STORAGE" -> runOnUiThread { requestStorageAccess() }
         }

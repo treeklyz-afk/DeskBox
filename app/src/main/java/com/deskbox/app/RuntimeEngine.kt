@@ -324,6 +324,8 @@ class RuntimeEngine(
             val prootBin = File(context.applicationInfo.nativeLibraryDir, "libproot.so")
             val box64Bin = File(context.applicationInfo.nativeLibraryDir, "libbox64.so")
             val rootfsDir = packageManager.getInstalledDesktopId()?.let { packageManager.getInstallDir(it) }
+            val winePackDir = packageManager.getInstallDir("wine-box64-exe")?.takeIf { it.exists() }
+            val dxvkDir = packageManager.getInstallDir("dxvk-vkd3d")?.takeIf { it.exists() }
             val sharedDir = File(Environment.getExternalStorageDirectory(), "DeskBox").apply { mkdirs() }
 
             runCatching {
@@ -335,7 +337,9 @@ class RuntimeEngine(
                         desktopCmd = command,
                         gpuMode = "Auto",
                         audioEnabled = false,
-                        box64Dynarec = true
+                        box64Dynarec = true,
+                        wineDir = winePackDir,
+                        dxvkDir = dxvkDir
                     )
                     ProcessBuilder(cmd).apply {
                         environment().putAll(buildRuntimeEnv(rootfsDir, "Auto", true, false))

@@ -48,6 +48,8 @@ class PackageManager(
 
     companion object {
         const val RELEASE_MANIFEST_URL =
+            "https://github.com/treeklyz-afk/DeskBox/releases/download/packs-v2/packages-manifest.json"
+        const val LEGACY_MANIFEST_URL =
             "https://github.com/treeklyz-afk/DeskBox/releases/download/packs-v1/packages-manifest.json"
         const val FALLBACK_MANIFEST_URL =
             "https://raw.githubusercontent.com/treeklyz-afk/DeskBox/main/manifests/packages-manifest.json"
@@ -136,7 +138,7 @@ class PackageManager(
     fun refreshRemoteManifest() {
         scope.launch {
             onLog("[Packages] Checking manifest (works offline if already installed)...")
-            val urls = listOf(RELEASE_MANIFEST_URL, FALLBACK_MANIFEST_URL)
+            val urls = listOf(RELEASE_MANIFEST_URL, LEGACY_MANIFEST_URL, FALLBACK_MANIFEST_URL)
             for (url in urls) {
                 val ok = runCatching {
                     val req = Request.Builder().url(url).build()
@@ -145,7 +147,11 @@ class PackageManager(
                         val body = resp.body?.string() ?: return@runCatching false
                         // Cache latest manifest locally for future offline boots!
                         runCatching { File(context.filesDir, "cached_manifest.json").writeText(body) }
-                        val label = if (url == RELEASE_MANIFEST_URL) "packs-v1" else "github"
+                        val label = when (url) {
+                            RELEASE_MANIFEST_URL -> "packs-v2"
+                            LEGACY_MANIFEST_URL -> "packs-v1"
+                            else -> "github"
+                        }
                         parseAndApplyManifest(body, label)
                         true
                     }
@@ -243,11 +249,12 @@ class PackageManager(
     }
 
     fun getInstalledDesktopId(): String? = synchronized(lock) {
-        packages.firstOrNull {
+        val installed = packages.filter {
             it.category == "desktop" &&
                 (it.status == PackageItem.STATUS_INSTALLED ||
                     File(context.filesDir, "${it.installSubdir}/.deskbox_installed").exists())
-        }?.id
+        }
+        installed.firstOrNull { it.id == "ubuntu24-xfce" }?.id ?: installed.firstOrNull()?.id
     }
 
     fun getInstallDir(id: String): File? = synchronized(lock) {

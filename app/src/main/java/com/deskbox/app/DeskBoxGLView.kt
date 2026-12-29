@@ -3,7 +3,12 @@ package com.deskbox.app
 import android.content.Context
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
+import android.text.InputType
+import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -34,12 +39,60 @@ class DeskBoxGLView(
     private val resetContextFlag = AtomicBoolean(false)
 
     init {
+        isFocusable = true
+        isFocusableInTouchMode = true
         setEGLContextClientVersion(3)
         setEGLConfigChooser(UniversalEGLConfigChooser())
         // Rebuilding GL objects cleanly on surface recreate eliminates blank/black screens on resume!
         preserveEGLContextOnPause = false
         setRenderer(DeskBoxRenderer())
         renderMode = RENDERMODE_CONTINUOUSLY
+    }
+
+    override fun onCheckIsTextEditor(): Boolean = true
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+        outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_DONE
+        return object : BaseInputConnection(this, false) {
+            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                val str = text?.toString()
+                if (!str.isNullOrEmpty()) {
+                    sendText(str)
+                }
+                return true
+            }
+
+            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                repeat(beforeLength.coerceAtLeast(1)) {
+                    sendKey(KeyEvent.KEYCODE_DEL, true)
+                    sendKey(KeyEvent.KEYCODE_DEL, false)
+                }
+                return true
+            }
+
+            override fun performEditorAction(actionCode: Int): Boolean {
+                sendKey(KeyEvent.KEYCODE_ENTER, true)
+                sendKey(KeyEvent.KEYCODE_ENTER, false)
+                return true
+            }
+
+            override fun sendKeyEvent(event: KeyEvent): Boolean {
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        if (event.unicodeChar != 0 && event.keyCode != KeyEvent.KEYCODE_ENTER &&
+                            event.keyCode != KeyEvent.KEYCODE_DEL && event.keyCode != KeyEvent.KEYCODE_TAB
+                        ) {
+                            sendText(event.unicodeChar.toChar().toString())
+                        } else {
+                            sendKey(event.keyCode, true)
+                        }
+                    }
+                    KeyEvent.ACTION_UP -> sendKey(event.keyCode, false)
+                }
+                return true
+            }
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
