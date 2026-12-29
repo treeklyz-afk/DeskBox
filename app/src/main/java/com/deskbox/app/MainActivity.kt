@@ -215,8 +215,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pushCoreStatus() {
-        val hasProot = runtimeEngine.hasBundledBinary("libproot.so") &&
-            runtimeEngine.hasBundledBinary("libtalloc.so")
+        val hasProot = runtimeEngine.hasBundledBinary("libproot.so")
         val hasBox64 = runtimeEngine.hasBundledBinary("libbox64.so")
         val hasX11 = true
         val hasAudio = true

@@ -39,12 +39,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          rm -rf app/src/main/jniLibs/arm64-v8a
           mkdir -p app/src/main/jniLibs/arm64-v8a
-          if gh release download core-runtime-v1 --pattern "*.so" --dir app/src/main/jniLibs/arm64-v8a --clobber; then
-            echo "Bundled real native runtime binaries:"
+          if gh release download core-runtime-v2 --pattern "*.so" --dir app/src/main/jniLibs/arm64-v8a --clobber; then
+            echo "Bundled clean NDK native runtime binaries (core-runtime-v2):"
             ls -lh app/src/main/jniLibs/arm64-v8a/
+          elif gh release download core-runtime-v1 --pattern "*.so" --dir app/src/main/jniLibs/arm64-v8a --clobber; then
+            echo "Fallback: bundled core-runtime-v1"
           else
-            echo "core-runtime-v1 release not found yet; building core UI shell APK."
+            echo "No core-runtime release found yet; building core UI shell APK."
           fi
 
       - name: Set up Gradle 8.9

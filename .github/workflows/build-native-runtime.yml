@@ -6,18 +6,22 @@ on:
       release_tag:
         description: "GitHub Release tag for bundled ARM64 core runtime"
         required: true
-        default: "core-runtime-v1"
+        default: "core-runtime-v2"
       box64_ref:
         description: "ptitSeb/box64 tag or branch"
         required: true
         default: "v0.4.4"
+      proot_ref:
+        description: "termux/proot tag or branch"
+        required: true
+        default: "v5.1.107.106"
 
 permissions:
   contents: write
 
 jobs:
   build-core-runtime:
-    name: Build Real ARM64 Box64 & PRoot
+    name: Build Real Clean NDK ARM64 Box64 & PRoot (16KB-aligned, zero patchelf)
     runs-on: ubuntu-latest
 
     steps:
@@ -28,8 +32,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build python3 patchelf \
-            binutils-aarch64-linux-gnu dpkg curl jq xz-utils file
+            build-essential cmake ninja-build python3 \
+            binutils-aarch64-linux-gnu curl jq xz-utils file
 
       - name: Install Android NDK 26.3.11579264 & CMake 3.22.1
         run: |
@@ -40,7 +44,7 @@ jobs:
           yes | "$SDK_BIN" --licenses > /dev/null || true
           "$SDK_BIN" --install "ndk;26.3.11579264" "cmake;3.22.1"
 
-      - name: Cross-compile Box64 (${{ inputs.box64_ref }}) for Android arm64-v8a
+      - name: Cross-compile Box64 (${{ inputs.box64_ref }}) for Android 16KB arm64-v8a
         run: |
           set -euo pipefail
           NDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/26.3.11579264"
@@ -54,68 +58,123 @@ jobs:
             -DARM64=1 \
             -DARM_DYNAREC=ON \
             -DNOGIT=1 \
+            -DCMAKE_EXE_LINKER_FLAGS="-Wl,-z,max-page-size=16384" \
             -DCMAKE_BUILD_TYPE=Release
           cmake --build /tmp/box64/build -j"$(nproc)"
           cp /tmp/box64/build/box64 out/jniLibs/arm64-v8a/libbox64.so
           "${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" out/jniLibs/arm64-v8a/libbox64.so || true
-          file out/jniLibs/arm64-v8a/libbox64.so
 
-      - name: Fetch & patch real Termux aarch64 PRoot, libtalloc & libandroid-shmem
+      - name: Cross-compile static libtalloc.a + clean PRoot (${{ inputs.proot_ref }}) with NDK (ZERO patchelf!)
         run: |
           set -euo pipefail
-          mkdir -p /tmp/termux_debs /tmp/termux_ext
-          REPO_BASE="https://packages-cf.termux.dev/apt/termux-main"
-          curl -fSL "${REPO_BASE}/dists/stable/main/binary-aarch64/Packages" -o /tmp/termux_debs/Packages
+          NDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/26.3.11579264"
+          LLVM_BIN="${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC="${LLVM_BIN}/aarch64-linux-android28-clang"
+          AR="${LLVM_BIN}/llvm-ar"
+          STRIP="${LLVM_BIN}/llvm-strip"
+          OBJCOPY="${LLVM_BIN}/llvm-objcopy"
+          OBJDUMP="${LLVM_BIN}/llvm-objdump"
 
-          fetch_deb() {
-            local pkg="$1"
-            local rel
-            rel="$(awk -v p="$pkg" '
-              $0 == "Package: " p { found=1; next }
-              found && /^Filename: / { print $2; exit }
-              found && /^$/ { found=0 }
-            ' /tmp/termux_debs/Packages)"
-            if [ -z "$rel" ]; then
-              echo "ERROR: package $pkg not found in Termux index"
-              exit 1
-            fi
-            echo "Downloading $pkg -> $rel"
-            curl -fSL "${REPO_BASE}/${rel}" -o "/tmp/termux_debs/${pkg}.deb"
-            dpkg-deb -x "/tmp/termux_debs/${pkg}.deb" /tmp/termux_ext
-          }
+          # 1. Build clean static libtalloc.a from Samba talloc source (only talloc.c!)
+          mkdir -p /tmp/talloc_build
+          curl -fSL "https://www.samba.org/ftp/talloc/talloc-2.4.2.tar.gz" -o /tmp/talloc.tar.gz
+          tar -xzf /tmp/talloc.tar.gz -C /tmp
+          cat > /tmp/talloc_build/config.h << 'EOF'
+          #define HAVE_STDINT_H 1
+          #define HAVE_STDLIB_H 1
+          #define HAVE_STRING_H 1
+          #define HAVE_STDBOOL_H 1
+          #define HAVE_STDARG_H 1
+          #define HAVE_SYS_TYPES_H 1
+          #define HAVE_UNISTD_H 1
+          #define HAVE_ERRNO_H 1
+          #define HAVE_INTTYPES_H 1
+          #define HAVE_STRLCPY 1
+          #define HAVE_STRLCAT 1
+          #define HAVE_VASPRINTF 1
+          #define HAVE_ASPRINTF 1
+          #define HAVE_STRDUP 1
+          #define HAVE_STRNDUP 1
+          #define HAVE_STRNLEN 1
+          #define HAVE_VA_COPY 1
+          #define HAVE_CONSTRUCTOR_ATTRIBUTE 1
+          #define HAVE_DESTRUCTOR_ATTRIBUTE 1
+          #define HAVE_VISIBILITY_ATTR 1
+          #define HAVE_MEMSET_EXPLICIT 0
+          #define HAVE_GETAUXVAL 1
+          #define TALLOC_BUILD_VERSION_MAJOR 2
+          #define TALLOC_BUILD_VERSION_MINOR 4
+          #define TALLOC_BUILD_VERSION_RELEASE 2
+          #define _GNU_SOURCE 1
+          #ifndef MIN
+          #define MIN(a,b) ((a)<(b)?(a):(b))
+          #endif
+          #ifndef likely
+          #define likely(x) __builtin_expect(!!(x), 1)
+          #endif
+          #ifndef unlikely
+          #define unlikely(x) __builtin_expect(!!(x), 0)
+          #endif
+          EOF
+          cat > /tmp/talloc_build/replace.h << 'EOF'
+          #ifndef ZX_REPLACE_H
+          #define ZX_REPLACE_H
+          #include "config.h"
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <stdint.h>
+          #include <stdbool.h>
+          #include <stdarg.h>
+          #include <string.h>
+          #include <errno.h>
+          #include <unistd.h>
+          #include <sys/types.h>
+          #define _PUBLIC_ __attribute__((visibility("default")))
+          #define _PRIVATE_ __attribute__((visibility("hidden")))
+          #define _PRINTF_ATTRIBUTE(a,b) __attribute__((format(printf,a,b)))
+          #define _DEPRECATED_
+          #define _NORETURN_ __attribute__((noreturn))
+          #define _UNUSED_ __attribute__((unused))
+          #define ZERO_STRUCT(x) memset((char *)&(x), 0, sizeof(x))
+          #define ZERO_STRUCTP(x) do { if ((x) != NULL) memset((char *)(x), 0, sizeof(*(x))); } while(0)
+          #endif
+          EOF
+          "$CC" -O2 -fPIC -DHAVE_CONFIG_H -I/tmp/talloc_build -I/tmp/talloc-2.4.2 \
+            -c /tmp/talloc-2.4.2/talloc.c -o /tmp/talloc_build/talloc.o
+          "$AR" rcs /tmp/talloc_build/libtalloc.a /tmp/talloc_build/talloc.o
+          cp /tmp/talloc-2.4.2/talloc.h /tmp/talloc_build/
 
-          fetch_deb "proot"
-          fetch_deb "libtalloc"
-          fetch_deb "libandroid-shmem"
+          # 2. Cross-compile termux/proot cleanly against static libtalloc.a (NO patchelf, ONLY libc.so!)
+          git clone --depth 1 --branch "${{ inputs.proot_ref }}" https://github.com/termux/proot.git /tmp/proot
+          make -C /tmp/proot/src -j"$(nproc)" \
+            CC="$CC" \
+            LD="$CC" \
+            STRIP="$STRIP" \
+            OBJCOPY="$OBJCOPY" \
+            OBJDUMP="$OBJDUMP" \
+            PROOT_UNBUNDLE_LOADER="/data/user/0/com.deskbox.app/files/proot_loader" \
+            CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -DARG_MAX=131072 -DVERSION=\\\"5.1.107.106\\\" -I. -I/tmp/proot/src -I/tmp/talloc_build" \
+            CFLAGS="-O2 -fPIE -fPIC -Wno-error -Wno-unused-parameter -Wno-implicit-function-declaration" \
+            LDFLAGS="-pie -L/tmp/talloc_build -Wl,-Bstatic -ltalloc -Wl,-Bdynamic -Wl,-z,noexecstack -Wl,-z,max-page-size=16384"
 
-          PREFIX="/tmp/termux_ext/data/data/com.termux/files/usr"
           OUT="out/jniLibs/arm64-v8a"
           mkdir -p "$OUT"
-
-          cp "${PREFIX}/bin/proot" "${OUT}/libproot.so"
-          if [ -f "${PREFIX}/libexec/proot/loader" ]; then
-            cp "${PREFIX}/libexec/proot/loader" "${OUT}/libproot_loader.so"
+          cp /tmp/proot/src/proot "${OUT}/libproot.so"
+          if [ -f /tmp/proot/src/loader/loader ]; then
+            cp /tmp/proot/src/loader/loader "${OUT}/libproot_loader.so"
           fi
-          cp "$(readlink -f ${PREFIX}/lib/libtalloc.so.2 || readlink -f ${PREFIX}/lib/libtalloc.so)" "${OUT}/libtalloc.so"
-          cp "$(readlink -f ${PREFIX}/lib/libandroid-shmem.so)" "${OUT}/libandroid_shmem.so"
-
-          # Rewrite SONAME/NEEDED & RPATH so libproot.so runs cleanly inside com.deskbox.app without Termux
-          patchelf --set-soname libtalloc.so "${OUT}/libtalloc.so"
-          patchelf --set-soname libandroid_shmem.so "${OUT}/libandroid_shmem.so"
-          patchelf --replace-needed libtalloc.so.2 libtalloc.so "${OUT}/libproot.so" || true
-          patchelf --replace-needed libandroid-shmem.so libandroid_shmem.so "${OUT}/libproot.so" || true
-          patchelf --set-rpath '$ORIGIN' "${OUT}/libproot.so"
-          patchelf --set-rpath '$ORIGIN' "${OUT}/libtalloc.so" || true
-          patchelf --set-rpath '$ORIGIN' "${OUT}/libandroid_shmem.so" || true
-
+          "$STRIP" "${OUT}/libproot.so" || true
           chmod +x "${OUT}"/*.so
-          ls -lh "${OUT}"
-          file "${OUT}"/*.so
 
-          echo "=== DT_NEEDED check for libproot.so ==="
-          aarch64-linux-gnu-readelf -d "${OUT}/libproot.so" | grep -E "NEEDED|RPATH|RUNPATH" || true
-          echo "=== DT_NEEDED check for libbox64.so ==="
-          aarch64-linux-gnu-readelf -d "${OUT}/libbox64.so" | grep -E "NEEDED|RPATH|RUNPATH" || true
+          echo "=== VERIFY CLEAN ELF HEADERS (NO patchelf!) ==="
+          file "${OUT}"/*.so
+          ls -lh "${OUT}"
+          echo "=== DT_NEEDED libproot.so (should ONLY be libc.so!) ==="
+          readelf -d "${OUT}/libproot.so" | grep -E "NEEDED|RPATH|RUNPATH|INTERP" || true
+          echo "=== PT_INTERP & PT_LOAD libproot.so ==="
+          readelf -lW "${OUT}/libproot.so" | head -n 25
+          echo "=== PT_LOAD libbox64.so ==="
+          readelf -lW "${OUT}/libbox64.so" | head -n 20
 
       - name: Package core runtime archive & SHA256
         run: |
@@ -123,12 +182,11 @@ jobs:
           tar -cJf ../deskbox-core-arm64.tar.xz jniLibs
           cd ..
           sha256sum deskbox-core-arm64.tar.xz out/jniLibs/arm64-v8a/*.so | tee SHA256SUMS.txt
-          ls -lh deskbox-core-arm64.tar.xz out/jniLibs/arm64-v8a/
 
       - name: Upload Core Runtime Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: deskbox-core-arm64-jniLibs
+          name: deskbox-core-arm64-jniLibs-v2
           path: |
             out/jniLibs/arm64-v8a/*.so
             deskbox-core-arm64.tar.xz
@@ -141,6 +199,6 @@ jobs:
         run: |
           TAG="${{ inputs.release_tag }}"
           gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --title "DeskBox Native Core Runtime ($TAG)" \
-              --notes "Real cross-compiled ARM64 Box64 (${{ inputs.box64_ref }}) + patched Termux PRoot + libtalloc + libandroid_shmem for DeskBox."
+            gh release create "$TAG" --title "ZX Desktop Native Core Runtime ($TAG)" \
+              --notes "Clean pure-NDK ARM64 Box64 (${{ inputs.box64_ref }}) + static-talloc PRoot (${{ inputs.proot_ref }}), 16KB page aligned for Android 16 (Realme P1), zero patchelf."
           gh release upload "$TAG" out/jniLibs/arm64-v8a/*.so deskbox-core-arm64.tar.xz SHA256SUMS.txt --clobber
