@@ -47,8 +47,8 @@ void RenderBootSplash(AppState& state) {
         DrawCoreRow("Native ImGui Engine (GLES3)", true, s);
         DrawCoreRow("PRoot Container Engine", state.core.hasProot, s);
         DrawCoreRow("Box64 x86_64 Translator", state.core.hasBox64, s);
-        DrawCoreRow("X11 Display Server Bridge", state.core.hasX11, s);
-        DrawCoreRow("AAudio / Pulse Audio Bridge", state.core.hasAudio, s);
+        DrawCoreRow("Real Desktop Display (RFB/VNC)", state.core.hasX11, s);
+        DrawCoreRow("File Access (/sdcard/DeskBox)", state.storageGranted, s);
     }
     theme::EndCard();
 

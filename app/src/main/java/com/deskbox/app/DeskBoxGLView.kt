@@ -4,7 +4,12 @@ import android.content.Context
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.view.MotionEvent
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.egl.EGLDisplay
 import javax.microedition.khronos.opengles.GL10
 
 class DeskBoxGLView(
@@ -15,10 +20,21 @@ class DeskBoxGLView(
 
     private val density = resources.displayMetrics.density
 
+    // Lock-free snapshot refs (prevents queueEvent flood & blank-screen freezes on MediaTek/Snapdragon!)
+    val pendingPackagesJson = AtomicReference<String?>(null)
+    val pendingExeAppsJson = AtomicReference<String?>(null)
+    val pendingTelemetry = AtomicReference<TelemetrySnapshot?>(null)
+    val pendingCoreStatus = AtomicReference<IntArray?>(null) // [proot, box64, x11, audio, storageGranted]
+    val pendingSession = AtomicReference<Pair<Boolean, String>?>(null)
+    val pendingVncState = AtomicReference<String?>(null) // "CONNECT|host|port" or "DISCONNECT"
+    val pendingLogs = ConcurrentLinkedQueue<String>()
+    private val resetContextFlag = AtomicBoolean(false)
+
     init {
         setEGLContextClientVersion(3)
-        setEGLConfigChooser(8, 8, 8, 8, 16, 0)
-        preserveEGLContextOnPause = true
+        setEGLConfigChooser(UniversalEGLConfigChooser())
+        // Rebuilding GL objects cleanly on surface recreate eliminates blank/black screens on resume!
+        preserveEGLContextOnPause = false
         setRenderer(DeskBoxRenderer())
         renderMode = RENDERMODE_CONTINUOUSLY
     }
@@ -31,7 +47,6 @@ class DeskBoxGLView(
         val y = event.getY(actionIndex)
         val count = event.pointerCount
 
-        // Forward on GL thread for lock-free zero-jitter ImGui input
         queueEvent {
             NativeBridge.nativeTouchEvent(actionMasked, x, y, pointerId, count)
         }
@@ -46,10 +61,61 @@ class DeskBoxGLView(
         queueEvent { NativeBridge.nativeTextInput(text) }
     }
 
+    fun markSurfaceNeedsReset() {
+        resetContextFlag.set(true)
+    }
+
+    private fun drainPendingStateOnGlThread() {
+        pendingCoreStatus.getAndSet(null)?.let { st ->
+            NativeBridge.nativeUpdateCoreStatus(st[0] == 1, st[1] == 1, st[2] == 1, st[3] == 1)
+            NativeBridge.nativeUpdateStoragePermission(st[4] == 1)
+        }
+        pendingTelemetry.getAndSet(null)?.let { snap ->
+            NativeBridge.nativeUpdateTelemetry(
+                snap.ramUsedMb,
+                snap.ramTotalMb,
+                snap.storageUsedGb,
+                snap.storageFreeGb,
+                snap.cpuUsagePct,
+                snap.gpuRenderer,
+                snap.recommendedGpuMode,
+                snap.deviceModel,
+                snap.androidVersion,
+                snap.abi
+            )
+        }
+        pendingPackagesJson.getAndSet(null)?.let { json ->
+            NativeBridge.nativeUpdatePackagesJson(json)
+        }
+        pendingExeAppsJson.getAndSet(null)?.let { json ->
+            NativeBridge.nativeUpdateExeAppsJson(json)
+        }
+        pendingSession.getAndSet(null)?.let { (running, name) ->
+            NativeBridge.nativeSetSessionState(running, name)
+        }
+        pendingVncState.getAndSet(null)?.let { cmd ->
+            if (cmd == "DISCONNECT") {
+                NativeBridge.nativeDisconnectVnc()
+            } else if (cmd.startsWith("CONNECT|")) {
+                val parts = cmd.split("|")
+                val host = parts.getOrNull(1) ?: "127.0.0.1"
+                val port = parts.getOrNull(2)?.toIntOrNull() ?: 5901
+                NativeBridge.nativeConnectVnc(host, port)
+            }
+        }
+        var drained = 0
+        while (drained < 40) {
+            val log = pendingLogs.poll() ?: break
+            NativeBridge.nativeAppendLog(log)
+            drained++
+        }
+    }
+
     private inner class DeskBoxRenderer : Renderer {
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-            val rendererName = GLES30.glGetString(GLES30.GL_RENDERER) ?: "Unknown GLES3 GPU"
+            val rendererName = GLES30.glGetString(GLES30.GL_RENDERER) ?: "GLES3 GPU"
             onGpuDetected(rendererName)
+            // Always safely re-create GLES3 device objects (ImGui shader + font atlas + VNC texture)
             NativeBridge.nativeInit(density)
         }
 
@@ -58,13 +124,63 @@ class DeskBoxGLView(
         }
 
         override fun onDrawFrame(gl: GL10?) {
+            drainPendingStateOnGlThread()
             NativeBridge.nativeRenderFrame()
-            // Drain any UI button commands emitted from ImGui
-            while (true) {
+            var count = 0
+            while (count < 8) {
                 val cmd = NativeBridge.nativePollAction()
                 if (cmd.isEmpty()) break
                 onActionEmitted(cmd)
+                count++
             }
+        }
+    }
+
+    /**
+     * Universal EGL config chooser compatible with Snapdragon (Adreno), MediaTek (Mali/PowerVR),
+     * Exynos (Xclipse/Mali), and Unisoc GPUs without failing on depth/alpha mismatches.
+     */
+    private class UniversalEGLConfigChooser : EGLConfigChooser {
+        override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
+            val attempts = listOf(
+                intArrayOf(
+                    EGL10.EGL_RENDERABLE_TYPE, 0x0040, // EGL_OPENGL_ES3_BIT
+                    EGL10.EGL_RED_SIZE, 8,
+                    EGL10.EGL_GREEN_SIZE, 8,
+                    EGL10.EGL_BLUE_SIZE, 8,
+                    EGL10.EGL_ALPHA_SIZE, 0,
+                    EGL10.EGL_DEPTH_SIZE, 0,
+                    EGL10.EGL_STENCIL_SIZE, 0,
+                    EGL10.EGL_NONE
+                ),
+                intArrayOf(
+                    EGL10.EGL_RENDERABLE_TYPE, 0x0040,
+                    EGL10.EGL_RED_SIZE, 8,
+                    EGL10.EGL_GREEN_SIZE, 8,
+                    EGL10.EGL_BLUE_SIZE, 8,
+                    EGL10.EGL_ALPHA_SIZE, 8,
+                    EGL10.EGL_DEPTH_SIZE, 0,
+                    EGL10.EGL_NONE
+                ),
+                intArrayOf(
+                    EGL10.EGL_RENDERABLE_TYPE, 0x0040,
+                    EGL10.EGL_RED_SIZE, 5,
+                    EGL10.EGL_GREEN_SIZE, 6,
+                    EGL10.EGL_BLUE_SIZE, 5,
+                    EGL10.EGL_NONE
+                ),
+                intArrayOf(EGL10.EGL_NONE)
+            )
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val numConfig = IntArray(1)
+            for (attribs in attempts) {
+                if (egl.eglChooseConfig(display, attribs, configs, 1, numConfig) &&
+                    numConfig[0] > 0 && configs[0] != null
+                ) {
+                    return configs[0]!!
+                }
+            }
+            throw IllegalStateException("No compatible OpenGL ES 3.0 EGLConfig found")
         }
     }
 }

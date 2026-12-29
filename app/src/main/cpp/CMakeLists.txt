@@ -15,6 +15,7 @@ add_library(deskbox SHARED
     src/ui_exe_manager.cpp
     src/ui_controls_logs.cpp
     src/ui_live_desktop.cpp
+    src/vnc_client.cpp
     src/main_engine.cpp
     ${IMGUI_DIR}/imgui.cpp
     ${IMGUI_DIR}/imgui_draw.cpp

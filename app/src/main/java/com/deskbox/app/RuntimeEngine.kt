@@ -3,15 +3,19 @@ package com.deskbox.app
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.os.PowerManager as AndroidPowerManager
 import android.provider.OpenableColumns
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStreamReader
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.UUID
 
 class RuntimeEngine(
@@ -19,12 +23,15 @@ class RuntimeEngine(
     private val packageManager: PackageManager,
     private val onLog: (String) -> Unit,
     private val onSessionChanged: (Boolean, String) -> Unit,
+    private val onVncConnect: (String, Int) -> Unit,
+    private val onVncDisconnect: () -> Unit,
     private val onExeListChanged: (List<ExeAppEntry>) -> Unit
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val exeDbFile = File(context.filesDir, "exe_apps.json")
     private val exeApps = mutableListOf<ExeAppEntry>()
     @Volatile private var activeProcess: Process? = null
+    @Volatile private var wakeLock: AndroidPowerManager.WakeLock? = null
     @Volatile var isRunning: Boolean = false
         private set
     @Volatile var activeSessionName: String = ""
@@ -65,7 +72,7 @@ class RuntimeEngine(
                     exeApps.add(0, entry)
                     exeDbFile.writeText(ExeAppEntry.listToJson(exeApps))
                 }
-                onLog("[Wine] Imported .exe: $fileName -> ${destFile.absolutePath}")
+                onLog("[Wine] Imported .exe: $fileName")
                 pushExeList()
             }.onFailure { err ->
                 onLog("[Wine Error] Failed importing .exe: ${err.message}")
@@ -80,7 +87,7 @@ class RuntimeEngine(
                 runCatching { File(target.exePath).delete() }
                 exeApps.remove(target)
                 exeDbFile.writeText(ExeAppEntry.listToJson(exeApps))
-                onLog("[Wine] Removed .exe entry: ${target.name}")
+                onLog("[Wine] Removed .exe: ${target.name}")
             }
         }
         pushExeList()
@@ -100,102 +107,148 @@ class RuntimeEngine(
         box64Dynarec: Boolean
     ) {
         if (isRunning) {
-            onLog("[Runtime] Session already active ($activeSessionName)")
+            onLog("[Runtime] Already running ($activeSessionName)")
             return
         }
         val rootfsDir = packageManager.getInstallDir(containerId)
         val installed = packageManager.isInstalled(containerId) && rootfsDir?.exists() == true
         activeSessionName = if (containerId.contains("ubuntu")) "Ubuntu 24.04 • XFCE" else "Debian 12 • LXQt"
         isRunning = true
+        acquireWakeLock()
         onSessionChanged(true, activeSessionName)
 
         onLog("========================================")
-        onLog("[Boot] Launching $activeSessionName")
-        onLog("[Boot] Resolution=$resolution | GPU=$gpuMode | Audio=$audioEnabled | Box64Dynarec=$box64Dynarec")
+        onLog("[Boot] Entering REAL Desktop: $activeSessionName")
+        onLog("[Boot] Resolution=$resolution | GPU=$gpuMode | Box64Dynarec=$box64Dynarec")
 
         scope.launch {
             val prootBin = File(context.applicationInfo.nativeLibraryDir, "libproot.so")
             val sharedDir = File(Environment.getExternalStorageDirectory(), "DeskBox").apply { mkdirs() }
+            val winePackDir = packageManager.getInstallDir("wine-box64-exe")?.takeIf { it.exists() }
+            val dxvkDir = packageManager.getInstallDir("dxvk-vkd3d")?.takeIf { it.exists() }
 
             if (installed && prootBin.exists()) {
+                val realRes = if (resolution.contains("x")) resolution else "1280x720"
+                val sessionCmd = desktopCmd.ifBlank {
+                    if (containerId.contains("ubuntu")) "startxfce4" else "startlxqt"
+                }
+
+                // Start TigerVNC Xvnc on localhost:5901 (works on Snapdragon, MediaTek, Exynos, PowerVR, ALL GPUs!)
+                val bootScript = buildString {
+                    append("rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true; ")
+                    append("mkdir -p /tmp/.X11-unix /tmp/runtime-root /run/dbus; ")
+                    append("chmod 1777 /tmp /tmp/.X11-unix; chmod 700 /tmp/runtime-root; ")
+                    append("export XDG_RUNTIME_DIR=/tmp/runtime-root; ")
+                    append("export DISPLAY=:1; ")
+                    append("if command -v Xtigervnc >/dev/null 2>&1 || command -v Xvnc >/dev/null 2>&1; then ")
+                    append("VNCBIN=$(command -v Xtigervnc || command -v Xvnc); ")
+                    append("echo \"[DeskBox] Starting $VNCBIN on :1 ($realRes)...\"; ")
+                    append("$VNCBIN :1 -geometry $realRes -depth 24 -rfbport 5901 -SecurityTypes None -localhost yes -nolisten tcp & ")
+                    append("sleep 1.2; ")
+                    append("echo \"[DeskBox] Launching $sessionCmd...\"; ")
+                    append("if [ -x /root/.xstartup ]; then exec /root/.xstartup; else exec dbus-launch --exit-with-session $sessionCmd; fi; ")
+                    append("else ")
+                    append("echo \"[DeskBox] Xvnc missing inside rootfs. Re-download updated Debian/Ubuntu pack from Packages tab.\"; ")
+                    append("exec /bin/sh; ")
+                    append("fi")
+                }
+
                 val cmd = buildProotCommand(
                     prootBin = prootBin.absolutePath,
                     rootfsDir = rootfsDir!!.absolutePath,
                     sharedDir = sharedDir.absolutePath,
-                    desktopCmd = desktopCmd.ifBlank { "startlxqt" },
+                    desktopCmd = bootScript,
                     gpuMode = gpuMode,
                     audioEnabled = audioEnabled,
-                    box64Dynarec = box64Dynarec
+                    box64Dynarec = box64Dynarec,
+                    wineDir = winePackDir,
+                    dxvkDir = dxvkDir
                 )
-                onLog("[PRoot] Exec: ${cmd.joinToString(" ")}")
+                onLog("[PRoot] Starting real desktop container...")
+                launchVncWatcher(5901)
                 runManagedProcess(cmd, buildRuntimeEnv(rootfsDir, gpuMode, box64Dynarec, false))
             } else {
-                // Clean diagnostic startup when user opens desktop before downloading online pack or bundling libproot.so
                 onLog("[Notice] Rootfs installed=$installed | libproot.so=${prootBin.exists()}")
-                onLog("[Notice] Running interactive DeskBox Live Shell & Desktop Preview mode.")
-                onLog("[Hint] Download '$containerId' from Packages tab to boot full rootfs.")
-                onLog("[Shared] Host bridge ready at ${sharedDir.absolutePath}")
+                onLog("[Hint] Download Debian 12 + LXQt (or Ubuntu 24.04 + XFCE) from Packages tab to boot the real desktop.")
             }
+        }
+    }
+
+    private fun launchVncWatcher(port: Int) {
+        scope.launch {
+            onLog("[Display] Waiting for desktop framebuffer on 127.0.0.1:$port...")
+            for (i in 1..45) {
+                if (!isRunning) return@launch
+                val open = runCatching {
+                    Socket().use { sock ->
+                        sock.connect(InetSocketAddress("127.0.0.1", port), 350)
+                        true
+                    }
+                }.getOrDefault(false)
+                if (open) {
+                    onLog("[Display] Connected! Streaming REAL desktop into OpenGL ES 3.0 texture.")
+                    onVncConnect("127.0.0.1", port)
+                    return@launch
+                }
+                delay(500L)
+            }
+            onLog("[Display] Framebuffer did not start yet — check terminal logs above.")
         }
     }
 
     fun launchExe(entry: ExeAppEntry, gpuMode: String, audioEnabled: Boolean) {
         if (isRunning) {
-            onLog("[Wine] Closing previous session to launch ${entry.name}...")
             stopSession()
         }
         activeSessionName = "Wine • ${entry.name}.exe"
         isRunning = true
+        acquireWakeLock()
         onSessionChanged(true, activeSessionName)
-
-        onLog("========================================")
-        onLog("[Wine] Launching Windows app: ${entry.name}.exe")
-        onLog("[Wine] Box64 Dynarec=${entry.box64Dynarec} | DXVK=${entry.dxvkEnabled} | GPU=$gpuMode | Audio=$audioEnabled")
 
         scope.launch {
             val prootBin = File(context.applicationInfo.nativeLibraryDir, "libproot.so")
             val winePackDir = packageManager.getInstallDir("wine-box64-exe")
-            val rootfsDir = packageManager.getInstallDir("debian12-lxqt")
-                ?: packageManager.getInstallDir("ubuntu24-xfce")
+            val rootfsDir = listOf("debian12-lxqt", "ubuntu24-xfce")
+                .firstOrNull { packageManager.isInstalled(it) }
+                ?.let { packageManager.getInstallDir(it) }
             val hasWine = packageManager.isInstalled("wine-box64-exe") && winePackDir?.exists() == true
-            val prefixDir = File(context.filesDir, "wine_prefixes/${entry.winePrefix}").apply { mkdirs() }
             val sharedDir = File(Environment.getExternalStorageDirectory(), "DeskBox").apply { mkdirs() }
+            val dxvkDir = packageManager.getInstallDir("dxvk-vkd3d")?.takeIf { it.exists() }
 
             if (hasWine && prootBin.exists() && rootfsDir != null && rootfsDir.exists()) {
                 val wineEntry = findWineBinary(winePackDir!!)
-                val dxvkDir = packageManager.getInstallDir("dxvk-vkd3d")?.takeIf { it.exists() }
-                val wineCmd = "WINEPREFIX=/root/.wine /opt/deskbox/bin/libbox64.so \"$wineEntry\" \"${entry.exePath}\" ${entry.args}".trim()
+                val exeLaunch = buildString {
+                    append("rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true; ")
+                    append("mkdir -p /tmp/.X11-unix /tmp/runtime-root; chmod 1777 /tmp /tmp/.X11-unix; ")
+                    append("export DISPLAY=:1; export WINEPREFIX=/root/.wine; ")
+                    append("VNCBIN=$(command -v Xtigervnc || command -v Xvnc); ")
+                    append("if [ -n \"$VNCBIN\" ]; then $VNCBIN :1 -geometry 1280x720 -depth 24 -rfbport 5901 -SecurityTypes None -localhost yes -nolisten tcp & sleep 1; fi; ")
+                    append("exec /opt/deskbox/bin/libbox64.so \"$wineEntry\" \"${entry.exePath}\" ${entry.args}")
+                }
                 val cmd = buildProotCommand(
                     prootBin = prootBin.absolutePath,
                     rootfsDir = rootfsDir.absolutePath,
                     sharedDir = sharedDir.absolutePath,
-                    desktopCmd = wineCmd,
+                    desktopCmd = exeLaunch,
                     gpuMode = gpuMode,
                     audioEnabled = audioEnabled,
                     box64Dynarec = entry.box64Dynarec,
                     wineDir = winePackDir,
                     dxvkDir = dxvkDir
                 )
-                onLog("[Wine] Prefix: ${prefixDir.absolutePath}")
-                onLog("[Wine] Exec: $wineCmd")
+                onLog("[Wine] Launching ${entry.name}.exe via Box64 + Wine...")
+                launchVncWatcher(5901)
                 runManagedProcess(cmd, buildRuntimeEnv(rootfsDir, gpuMode, entry.box64Dynarec, entry.dxvkEnabled))
             } else {
-                onLog("[Notice] Wine+Box64 pack installed=$hasWine | libproot.so=${prootBin.exists()}")
-                onLog("[Notice] Entry staged at: ${entry.exePath}")
-                onLog("[Hint] Install 'Wine + Box64 (.exe Support Pack)' in Packages tab for live .exe execution.")
+                onLog("[Hint] Install a Linux Desktop pack + 'Wine + Box64 (.exe Support Pack)' to run .exe apps.")
             }
         }
     }
 
     private fun findWineBinary(winePackDir: File): String {
-        val candidates = listOf(
-            "bin/wine64",
-            "bin/wine"
-        )
-        for (rel in candidates) {
+        for (rel in listOf("bin/wine64", "bin/wine")) {
             if (File(winePackDir, rel).exists()) return "/opt/wine/$rel"
         }
-        // Kron4ek wine tarball unpacks into a versioned top folder (e.g. wine-11.23-amd64/)
         winePackDir.listFiles()?.firstOrNull { it.isDirectory && File(it, "bin/wine64").exists() }?.let {
             return "/opt/wine/${it.name}/bin/wine64"
         }
@@ -255,16 +308,32 @@ class RuntimeEngine(
     }
 
     fun stopSession() {
+        onVncDisconnect()
         activeProcess?.let { proc ->
             runCatching { proc.destroy() }
             activeProcess = null
         }
+        releaseWakeLock()
         if (isRunning) {
-            onLog("[Runtime] Stopped session: $activeSessionName")
+            onLog("[Runtime] Closed session: $activeSessionName")
         }
         isRunning = false
         activeSessionName = ""
         onSessionChanged(false, "")
+    }
+
+    private fun acquireWakeLock() {
+        runCatching {
+            if (wakeLock == null) {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? AndroidPowerManager
+                wakeLock = pm?.newWakeLock(AndroidPowerManager.PARTIAL_WAKE_LOCK, "DeskBox::Session")
+            }
+            if (wakeLock?.isHeld != true) wakeLock?.acquire(60 * 60 * 1000L)
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
     }
 
     private fun buildProotCommand(
@@ -280,12 +349,10 @@ class RuntimeEngine(
     ): List<String> {
         val nativeLibDir = context.applicationInfo.nativeLibraryDir
         val envInit = buildString {
-            append("export DISPLAY=:0; ")
             append("export HOME=/root; ")
             append("export PATH=/opt/deskbox/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; ")
             append("export BOX64_DYNAREC=${if (box64Dynarec) "1" else "0"}; ")
             append("export BOX64_NOBANNER=1; ")
-            append("export BOX64_LOG=1; ")
             if (gpuMode.contains("Turnip", ignoreCase = true)) {
                 append("export MESA_LOADER_DRIVER_OVERRIDE=zink; export TU_DEBUG=noconform; ")
             } else if (gpuMode.contains("VirGL", ignoreCase = true)) {
@@ -332,6 +399,8 @@ class RuntimeEngine(
         return buildMap {
             put("LD_LIBRARY_PATH", nativeLibDir)
             put("PROOT_TMP_DIR", File(context.cacheDir, "proot_tmp").apply { mkdirs() }.absolutePath)
+            // Crucial for broad compatibility across MediaTek/Exynos/Unisoc/custom Android kernels
+            put("PROOT_NO_SECCOMP", "1")
             if (loader.exists()) {
                 put("PROOT_LOADER", loader.absolutePath)
             }
@@ -361,6 +430,8 @@ class RuntimeEngine(
             onLog("[Runtime Error] ${err.message}")
         }.also {
             activeProcess = null
+            releaseWakeLock()
+            onVncDisconnect()
             if (isRunning) {
                 isRunning = false
                 activeSessionName = ""

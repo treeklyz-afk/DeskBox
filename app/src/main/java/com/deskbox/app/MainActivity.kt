@@ -1,7 +1,9 @@
 package com.deskbox.app
 
+import android.Manifest
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager as AndroidPkgMgr
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -9,12 +11,12 @@ import android.os.Environment
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
-import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,6 +47,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val legacyStoragePermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        pushCoreStatus()
+        if (hasStorageAccess()) {
+            pushLog("[Storage] File access permission GRANTED (/sdcard/DeskBox)")
+        } else {
+            pushLog("[Storage] Permission denied — tap Grant File Access in Dashboard")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -60,7 +73,7 @@ class MainActivity : AppCompatActivity() {
             packageManager = pkgManager,
             onLog = { line -> pushLog(line) },
             onSessionChanged = { running, name ->
-                glView.queueEvent { NativeBridge.nativeSetSessionState(running, name) }
+                glView.pendingSession.set(running to name)
                 runOnUiThread {
                     requestedOrientation = if (running) {
                         ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -69,9 +82,14 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             },
+            onVncConnect = { host, port ->
+                glView.pendingVncState.set("CONNECT|$host|$port")
+            },
+            onVncDisconnect = {
+                glView.pendingVncState.set("DISCONNECT")
+            },
             onExeListChanged = { list ->
-                val json = ExeAppEntry.listToJson(list)
-                glView.queueEvent { NativeBridge.nativeUpdateExeAppsJson(json) }
+                glView.pendingExeAppsJson.set(ExeAppEntry.listToJson(list))
             }
         )
 
@@ -79,7 +97,7 @@ class MainActivity : AppCompatActivity() {
             context = this,
             onGpuDetected = { gpuName ->
                 telemetry.detectedGpuRenderer = gpuName
-                pushLog("[GPU] Detected renderer: $gpuName")
+                pushLog("[GPU] $gpuName")
                 pushCoreStatus()
             },
             onActionEmitted = { action -> handleUiAction(action) }
@@ -87,35 +105,28 @@ class MainActivity : AppCompatActivity() {
         setContentView(glView)
         enableImmersiveMode()
 
-        // Boot local catalog & refresh asynchronously from GitHub
         pkgManager.loadBundledManifest()
         runtimeEngine.pushExeList()
         pushCoreStatus()
-        pushLog("[DeskBox] Native C++ Dear ImGui (GLES3) initialized")
-        pushLog("[DeskBox] Shared folder: /sdcard/DeskBox")
+        pushLog("[DeskBox] Ready • Universal ARM64 (Snapdragon/MediaTek/All)")
         pkgManager.refreshRemoteManifest()
 
-        // Handle direct .exe open intent from Android File Manager
+        // Smooth prompt for storage permission on legacy Android 8-10 on first launch
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !hasStorageAccess()) {
+            legacyStoragePermLauncher.launch(
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                )
+            )
+        }
+
         handleIncomingExeIntent(intent)
 
-        // Start smooth low-overhead telemetry ticker (1 Hz)
+        // Low-overhead lock-free telemetry loop (1 Hz)
         telemetryJob = uiScope.launch(Dispatchers.Default) {
             while (isActive) {
-                val snap = telemetry.sample()
-                glView.queueEvent {
-                    NativeBridge.nativeUpdateTelemetry(
-                        snap.ramUsedMb,
-                        snap.ramTotalMb,
-                        snap.storageUsedGb,
-                        snap.storageFreeGb,
-                        snap.cpuUsagePct,
-                        snap.gpuRenderer,
-                        snap.recommendedGpuMode,
-                        snap.deviceModel,
-                        snap.androidVersion,
-                        snap.abi
-                    )
-                }
+                glView.pendingTelemetry.set(telemetry.sample())
                 delay(1000L)
             }
         }
@@ -129,8 +140,19 @@ class MainActivity : AppCompatActivity() {
     private fun handleIncomingExeIntent(intent: Intent?) {
         val uri = intent?.data ?: return
         if (intent.action == Intent.ACTION_VIEW) {
-            pushLog("[Intent] Opening external .exe: $uri")
+            pushLog("[Intent] Opening .exe: $uri")
             runtimeEngine.importExeFromUri(uri, box64Dynarec = true, dxvkEnabled = true)
+        }
+    }
+
+    private fun hasStorageAccess(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == AndroidPkgMgr.PERMISSION_GRANTED
         }
     }
 
@@ -138,16 +160,27 @@ class MainActivity : AppCompatActivity() {
         val hasProot = runtimeEngine.hasBundledBinary("libproot.so") &&
             runtimeEngine.hasBundledBinary("libtalloc.so")
         val hasBox64 = runtimeEngine.hasBundledBinary("libbox64.so")
-        val hasX11 = runtimeEngine.hasBundledBinary("libXlorie.so") || runtimeEngine.hasBundledBinary("libx11bridge.so")
-        val hasAudio = true // AAudio/Oboe & Pulse bridge configured at runtime
-        glView.queueEvent {
-            NativeBridge.nativeUpdateCoreStatus(hasProot, hasBox64, hasX11, hasAudio)
-        }
+        val hasX11 = true // Built-in Universal RFB/VNC + GLES3 Display Bridge
+        val hasAudio = true
+        val storageOk = hasStorageAccess()
+        glView.pendingCoreStatus.set(
+            intArrayOf(
+                if (hasProot) 1 else 0,
+                if (hasBox64) 1 else 0,
+                if (hasX11) 1 else 0,
+                if (hasAudio) 1 else 0,
+                if (storageOk) 1 else 0
+            )
+        )
     }
 
     private fun pushPackages(list: List<PackageItem>) {
         val arr = JSONArray()
         list.forEach { p ->
+            val safeProgress = if (p.progress.isFinite()) p.progress.coerceIn(0f, 1f) else 0f
+            val safeSpeed = if (p.speedMbps.isFinite()) p.speedMbps.coerceAtLeast(0f) else 0f
+            val safeDlMb = (p.downloadedBytes / (1024f * 1024f)).let { if (it.isFinite()) it else 0f }
+            val safeErr = p.errorMsg.replace("\"", "'").replace("\n", " ").take(96)
             arr.put(JSONObject().apply {
                 put("id", p.id)
                 put("name", p.name)
@@ -158,18 +191,20 @@ class MainActivity : AppCompatActivity() {
                 put("recommended", p.recommended)
                 put("desktop_cmd", p.desktopCmd)
                 put("status", p.status)
-                put("progress", p.progress)
-                put("speed_mbps", p.speedMbps)
-                put("downloaded_mb", p.downloadedBytes / (1024f * 1024f))
-                put("error_msg", p.errorMsg)
+                put("progress", safeProgress.toDouble())
+                put("speed_mbps", safeSpeed.toDouble())
+                put("downloaded_mb", safeDlMb.toDouble())
+                put("error_msg", safeErr)
             })
         }
-        val payload = arr.toString()
-        glView.queueEvent { NativeBridge.nativeUpdatePackagesJson(payload) }
+        glView.pendingPackagesJson.set(arr.toString())
     }
 
     private fun pushLog(line: String) {
-        glView.queueEvent { NativeBridge.nativeAppendLog(line) }
+        glView.pendingLogs.add(line)
+        while (glView.pendingLogs.size > 150) {
+            glView.pendingLogs.poll()
+        }
     }
 
     private fun handleUiAction(raw: String) {
@@ -190,7 +225,7 @@ class MainActivity : AppCompatActivity() {
             }
             "STOP_SESSION" -> runtimeEngine.stopSession()
             "PICK_EXE" -> runOnUiThread {
-                exePicker.launch(arrayOf("*/*"))
+                runCatching { exePicker.launch(arrayOf("*/*")) }
             }
             "LAUNCH_EXE" -> {
                 val id = parts.getOrNull(1) ?: return
@@ -203,6 +238,7 @@ class MainActivity : AppCompatActivity() {
             "SHELL_CMD" -> parts.getOrNull(1)?.let { runtimeEngine.executeShellCommand(it) }
             "TOGGLE_KEYBOARD" -> runOnUiThread {
                 val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+                @Suppress("DEPRECATION")
                 imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
             }
             "REQUEST_STORAGE" -> runOnUiThread { requestStorageAccess() }
@@ -210,13 +246,29 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requestStorageAccess() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-            runCatching {
-                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                    data = Uri.parse("package:$packageName")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (!Environment.isExternalStorageManager()) {
+                runCatching {
+                    val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(intent)
+                }.onFailure {
+                    runCatching {
+                        startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                    }
                 }
-                startActivity(intent)
+            } else {
+                pushCoreStatus()
+                pushLog("[Storage] All-files access already granted!")
             }
+        } else {
+            legacyStoragePermLauncher.launch(
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                )
+            )
         }
     }
 
@@ -257,6 +309,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         glView.onResume()
+        pushCoreStatus() // Re-check File Access permission live when returning from Settings
     }
 
     override fun onPause() {

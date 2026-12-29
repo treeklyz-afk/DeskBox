@@ -1,4 +1,5 @@
 #include "app_state.h"
+#include "vnc_client.h"
 
 #include "imgui.h"
 #include <cstdlib>
@@ -11,6 +12,7 @@ void EngineInit(float density);
 void EngineResize(int width, int height, float density);
 void EngineRenderFrame();
 void EngineDestroy();
+VncClient& GetVncClient();
 }
 
 static std::string JStr(JNIEnv* env, jstring s) {
@@ -21,7 +23,6 @@ static std::string JStr(JNIEnv* env, jstring s) {
     return out;
 }
 
-// Lightweight zero-dependency flat JSON field extractors for synced Kotlin arrays
 static std::string ExtractJsonString(const std::string& obj, const std::string& key) {
     std::string pattern = "\"" + key + "\":\"";
     size_t pos = obj.find(pattern);
@@ -107,18 +108,73 @@ Java_com_deskbox_app_NativeBridge_nativeDestroy(JNIEnv*, jobject) {
 }
 
 JNIEXPORT void JNICALL
+Java_com_deskbox_app_NativeBridge_nativeConnectVnc(JNIEnv* env, jobject, jstring host, jint port) {
+    deskbox::GetVncClient().Connect(JStr(env, host), static_cast<int>(port));
+}
+
+JNIEXPORT void JNICALL
+Java_com_deskbox_app_NativeBridge_nativeDisconnectVnc(JNIEnv*, jobject) {
+    deskbox::GetVncClient().Disconnect();
+}
+
+JNIEXPORT void JNICALL
 Java_com_deskbox_app_NativeBridge_nativeTouchEvent(
     JNIEnv*, jobject, jint action, jfloat x, jfloat y, jint, jint) {
     auto& state = deskbox::GetAppState();
     if (!state.initialized) return;
+
     ImGuiIO& io = ImGui::GetIO();
-    // Android MotionEvent constants: ACTION_DOWN=0, ACTION_UP=1, ACTION_MOVE=2, ACTION_CANCEL=3
     io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
     io.AddMousePosEvent(x, y);
     if (action == 0) {
         io.AddMouseButtonEvent(0, true);
     } else if (action == 1 || action == 3) {
         io.AddMouseButtonEvent(0, false);
+    }
+
+    // Forward real pointer input to Xvnc when desktop is live (skip overlay pill & corner buttons)
+    auto& vnc = deskbox::GetVncClient();
+    if (state.sessionRunning && vnc.IsConnected() && !io.WantCaptureMouse) {
+        const float fw = static_cast<float>(state.width > 0 ? state.width : 1);
+        const float fh = static_cast<float>(state.height > 0 ? state.height : 1);
+        const int vw = vnc.FrameWidth();
+        const int vh = vnc.FrameHeight();
+        if (vw > 0 && vh > 0) {
+            if (state.settings.trackpadMode) {
+                if (action == 0) {
+                    state.lastTouchX = x;
+                    state.lastTouchY = y;
+                    state.mouseDownPrev = false;
+                } else if (action == 2) {
+                    float dx = (x - state.lastTouchX) * state.settings.mouseSensitivity / fw;
+                    float dy = (y - state.lastTouchY) * state.settings.mouseSensitivity / fh;
+                    state.lastTouchX = x;
+                    state.lastTouchY = y;
+                    state.cursorX += dx;
+                    state.cursorY += dy;
+                    if (state.cursorX < 0.0f) state.cursorX = 0.0f;
+                    if (state.cursorX > 1.0f) state.cursorX = 1.0f;
+                    if (state.cursorY < 0.0f) state.cursorY = 0.0f;
+                    if (state.cursorY > 1.0f) state.cursorY = 1.0f;
+                    vnc.SendPointer(static_cast<int>(state.cursorX * vw),
+                                    static_cast<int>(state.cursorY * vh), 0);
+                } else if (action == 1) {
+                    // Quick tap sends left-click
+                    int px = static_cast<int>(state.cursorX * vw);
+                    int py = static_cast<int>(state.cursorY * vh);
+                    vnc.SendPointer(px, py, 1);
+                    vnc.SendPointer(px, py, 0);
+                }
+            } else {
+                // Direct touch mapping
+                state.cursorX = (x / fw);
+                state.cursorY = (y / fh);
+                int px = static_cast<int>(state.cursorX * vw);
+                int py = static_cast<int>(state.cursorY * vh);
+                uint8_t mask = (action == 0 || action == 2) ? 1 : 0;
+                vnc.SendPointer(px, py, mask);
+            }
+        }
     }
 }
 
@@ -130,20 +186,33 @@ Java_com_deskbox_app_NativeBridge_nativeScrollEvent(JNIEnv*, jobject, jfloat dx,
 
 JNIEXPORT void JNICALL
 Java_com_deskbox_app_NativeBridge_nativeKeyEvent(JNIEnv*, jobject, jint keyCode, jboolean isDown) {
-    if (!deskbox::GetAppState().initialized) return;
+    auto& state = deskbox::GetAppState();
+    if (!state.initialized) return;
     ImGuiIO& io = ImGui::GetIO();
-    // Android KeyEvent codes: KEYCODE_DEL=67, KEYCODE_ENTER=66, KEYCODE_SPACE=62
+    // Android KeyEvent codes: DEL=67, ENTER=66, SPACE=62
     if (keyCode == 67) io.AddKeyEvent(ImGuiKey_Backspace, isDown);
     else if (keyCode == 66) io.AddKeyEvent(ImGuiKey_Enter, isDown);
     else if (keyCode == 62) io.AddKeyEvent(ImGuiKey_Space, isDown);
+
+    auto& vnc = deskbox::GetVncClient();
+    if (state.sessionRunning && vnc.IsConnected()) {
+        if (keyCode == 67) vnc.SendKey(0xFF08, isDown);      // XK_BackSpace
+        else if (keyCode == 66) vnc.SendKey(0xFF0D, isDown); // XK_Return
+        else if (keyCode == 62) vnc.SendKey(0x0020, isDown); // XK_space
+    }
 }
 
 JNIEXPORT void JNICALL
 Java_com_deskbox_app_NativeBridge_nativeTextInput(JNIEnv* env, jobject, jstring text) {
-    if (!deskbox::GetAppState().initialized) return;
+    auto& state = deskbox::GetAppState();
+    if (!state.initialized) return;
     std::string s = JStr(env, text);
     if (!s.empty()) {
         ImGui::GetIO().AddInputCharactersUTF8(s.c_str());
+        auto& vnc = deskbox::GetVncClient();
+        if (state.sessionRunning && vnc.IsConnected()) {
+            vnc.SendTextUtf8(s.c_str());
+        }
     }
 }
 
@@ -181,6 +250,13 @@ Java_com_deskbox_app_NativeBridge_nativeUpdateCoreStatus(
 }
 
 JNIEXPORT void JNICALL
+Java_com_deskbox_app_NativeBridge_nativeUpdateStoragePermission(JNIEnv*, jobject, jboolean granted) {
+    auto& state = deskbox::GetAppState();
+    std::lock_guard<std::mutex> lock(state.mtx);
+    state.storageGranted = granted;
+}
+
+JNIEXPORT void JNICALL
 Java_com_deskbox_app_NativeBridge_nativeUpdatePackagesJson(JNIEnv* env, jobject, jstring json) {
     std::string raw = JStr(env, json);
     auto objects = SplitJsonObjects(raw);
@@ -206,6 +282,14 @@ Java_com_deskbox_app_NativeBridge_nativeUpdatePackagesJson(JNIEnv* env, jobject,
     auto& state = deskbox::GetAppState();
     std::lock_guard<std::mutex> lock(state.mtx);
     state.packages = std::move(parsed);
+
+    // Auto-skip splash once a desktop pack is installed so user lands cleanly on Dashboard
+    for (const auto& p : state.packages) {
+        if (p.category == "desktop" && p.status == 4) {
+            state.showBootSplash = false;
+            break;
+        }
+    }
 }
 
 JNIEXPORT void JNICALL

@@ -60,14 +60,26 @@ jobs:
             export DEBIAN_FRONTEND=noninteractive
             apt-get update
             apt-get install -y --no-install-recommends \
-              lxqt-core qterminal pcmanfm-qt openbox xorg xserver-xorg-core \
+              lxqt-core qterminal pcmanfm-qt openbox \
+              tigervnc-standalone-server x11-xserver-utils x11-utils \
               dbus-x11 mesa-utils xterm curl wget ca-certificates nano \
               fonts-dejavu-core locales sudo procps
             apt-get clean
             rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
-            mkdir -p /root/Shared_SDCard /opt/deskbox/bin /opt/wine
+            mkdir -p /root/Shared_SDCard /opt/deskbox/bin /opt/wine /tmp/.X11-unix /run/dbus
+            chmod 1777 /tmp /tmp/.X11-unix
             echo "nameserver 8.8.8.8" > /etc/resolv.conf
             echo "nameserver 1.1.1.1" >> /etc/resolv.conf
+            cat > /root/.xstartup << "EOF"
+          #!/bin/sh
+          unset SESSION_MANAGER
+          unset DBUS_SESSION_BUS_ADDRESS
+          export XDG_RUNTIME_DIR=/tmp/runtime-root
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          exec dbus-launch --exit-with-session startlxqt
+          EOF
+            chmod +x /root/.xstartup
           '
           docker export deb-lxqt-build | xz -T0 -6 > packs/debian12-lxqt-arm64.tar.xz
           docker rm -f deb-lxqt-build
@@ -84,13 +96,26 @@ jobs:
             export DEBIAN_FRONTEND=noninteractive
             apt-get update
             apt-get install -y --no-install-recommends \
-              xfce4 xfce4-terminal thunar dbus-x11 mesa-utils xterm \
-              curl wget ca-certificates nano fonts-dejavu-core locales sudo procps
+              xfce4 xfce4-terminal thunar \
+              tigervnc-standalone-server x11-xserver-utils x11-utils \
+              dbus-x11 mesa-utils xterm curl wget ca-certificates nano \
+              fonts-dejavu-core locales sudo procps
             apt-get clean
             rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
-            mkdir -p /root/Shared_SDCard /opt/deskbox/bin /opt/wine
+            mkdir -p /root/Shared_SDCard /opt/deskbox/bin /opt/wine /tmp/.X11-unix /run/dbus
+            chmod 1777 /tmp /tmp/.X11-unix
             echo "nameserver 8.8.8.8" > /etc/resolv.conf
             echo "nameserver 1.1.1.1" >> /etc/resolv.conf
+            cat > /root/.xstartup << "EOF"
+          #!/bin/sh
+          unset SESSION_MANAGER
+          unset DBUS_SESSION_BUS_ADDRESS
+          export XDG_RUNTIME_DIR=/tmp/runtime-root
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          exec dbus-launch --exit-with-session startxfce4
+          EOF
+            chmod +x /root/.xstartup
           '
           docker export ubu-xfce-build | xz -T0 -6 > packs/ubuntu24-xfce-arm64.tar.xz
           docker rm -f ubu-xfce-build

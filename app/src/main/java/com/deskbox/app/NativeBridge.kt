@@ -17,6 +17,10 @@ object NativeBridge {
     external fun nativeKeyEvent(keyCode: Int, isDown: Boolean)
     external fun nativeTextInput(text: String)
 
+    // Real desktop RFB/VNC framebuffer connection (127.0.0.1:5901)
+    external fun nativeConnectVnc(host: String, port: Int)
+    external fun nativeDisconnectVnc()
+
     // State sync from Kotlin -> C++ ImGui
     external fun nativeUpdateTelemetry(
         ramUsedMb: Long,
@@ -36,11 +40,12 @@ object NativeBridge {
         hasX11: Boolean,
         hasAudio: Boolean
     )
+    external fun nativeUpdateStoragePermission(granted: Boolean)
     external fun nativeUpdatePackagesJson(json: String)
     external fun nativeUpdateExeAppsJson(json: String)
     external fun nativeAppendLog(line: String)
     external fun nativeSetSessionState(running: Boolean, sessionName: String)
 
-    // Poll actions emitted by C++ ImGui UI buttons (returns action string or "")
+    // Poll actions emitted by C++ ImGui UI buttons
     external fun nativePollAction(): String
 }

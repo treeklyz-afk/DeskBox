@@ -86,11 +86,15 @@ struct AppState {
 
     // Session state
     bool sessionRunning = false;
+    bool storageGranted = false;
     std::string sessionName;
     float fps = 60.0f;
     float cursorX = 0.5f;
     float cursorY = 0.5f;
     bool showQuickMenu = false;
+    bool mouseDownPrev = false;
+    float lastTouchX = 0.0f;
+    float lastTouchY = 0.0f;
 
     // Sub-views
     int controlsSubTab = 0; // 0=Controls & Settings, 1=Live Logs
