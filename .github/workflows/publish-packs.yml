@@ -103,31 +103,132 @@ jobs:
               dbus-x11 mesa-utils xterm curl wget ca-certificates nano \
               python3 python3-pip git htop net-tools iputils-ping openssh-client \
               fonts-dejavu-core fonts-liberation locales sudo procps zenity \
-              software-properties-common gpg-agent xdg-utils
+              software-properties-common gpg-agent xdg-utils \
+              pulseaudio pulseaudio-utils alsa-utils libasound2-plugins \
+              adwaita-icon-theme gnome-themes-extra wmctrl xdotool
 
             # Install REAL non-snap Firefox ESR ARM64 (Ubuntu 24.04 apt firefox is a snap stub!)
             if add-apt-repository -y ppa:mozillateam/ppa && \
                printf "Package: *\nPin: release o=LP-PPA-mozillateam\nPin-Priority: 1001\n" > /etc/apt/preferences.d/mozilla-firefox && \
                apt-get update && \
                apt-get install -y --no-install-recommends firefox-esr; then
-              ln -sf /usr/bin/firefox-esr /usr/local/bin/zx-browser
               echo "[OK] Installed Firefox ESR from Mozilla Team PPA"
             else
               echo "[WARN] Mozilla PPA failed; falling back to Falkon browser"
               apt-get install -y --no-install-recommends falkon || apt-get install -y --no-install-recommends epiphany-browser || true
-              if command -v falkon >/dev/null; then ln -sf "$(command -v falkon)" /usr/local/bin/zx-browser
-              elif command -v epiphany-browser >/dev/null; then ln -sf "$(command -v epiphany-browser)" /usr/local/bin/zx-browser
-              fi
             fi
 
             apt-get clean
             rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
             mkdir -p /root/Shared_SDCard /root/Desktop /opt/deskbox/bin /opt/wine /opt/dxvk /tmp/.X11-unix /run/dbus
+            mkdir -p /root/.config/gtk-3.0 /root/.config/xfce4/xfconf/xfce-perchannel-xml /root/.config/xfce4/terminal /root/.config/pulse
             chmod 1777 /tmp /tmp/.X11-unix
             echo "nameserver 8.8.8.8" > /etc/resolv.conf
             echo "nameserver 1.1.1.1" >> /etc/resolv.conf
             printf "127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n" > /etc/hosts
+
+            # Singleton fast dark browser launcher (stops accidental 3x duplicate Firefox windows eating RAM!)
+            cat > /usr/local/bin/zx-browser << "EOF"
+          #!/bin/sh
+          export DISPLAY="${DISPLAY:-:1}"
+          export MOZ_DISABLE_CONTENT_SANDBOX=1
+          export PULSE_SERVER=127.0.0.1
+          export XDG_RUNTIME_DIR=/tmp/runtime-root
+          # Ensure fast low-RAM dark-theme user.js in Firefox profile
+          mkdir -p /root/.mozilla/firefox/zxdefault.default-esr
+          cat > /root/.mozilla/firefox/zxdefault.default-esr/user.js << "UJ"
+          user_pref("dom.ipc.processCount", 2);
+          user_pref("layers.acceleration.disabled", true);
+          user_pref("gfx.webrender.software", true);
+          user_pref("gfx.webrender.all", false);
+          user_pref("browser.tabs.warnOnClose", false);
+          user_pref("browser.shell.checkDefaultBrowser", false);
+          user_pref("browser.sessionstore.resume_from_crash", false);
+          user_pref("browser.startup.page", 1);
+          user_pref("browser.startup.homepage", "https://www.google.com");
+          user_pref("trailhead.firstrun.didSeeAboutWelcome", true);
+          user_pref("datareporting.policy.firstRunURL", "");
+          user_pref("datareporting.policy.dataSubmissionEnabled", false);
+          user_pref("browser.aboutwelcome.enabled", false);
+          user_pref("ui.systemUsesDarkTheme", 1);
+          user_pref("layout.css.prefers-color-scheme.content-override", 0);
+          user_pref("extensions.activeThemeID", "firefox-compact-dark@mozilla.org");
+          user_pref("media.cubeb.sandbox", false);
+          user_pref("media.autoplay.default", 0);
+          UJ
+          if [ ! -f /root/.mozilla/firefox/profiles.ini ]; then
+            cat > /root/.mozilla/firefox/profiles.ini << "PI"
+          [Profile0]
+          Name=zxdefault
+          IsRelative=1
+          Path=zxdefault.default-esr
+          Default=1
+
+          [General]
+          StartWithLastProfile=1
+          Version=2
+          PI
+          fi
+          # Singleton guard: if Firefox is already open, focus it instead of spawning duplicate windows!
+          if pgrep -f "firefox-esr" >/dev/null 2>&1; then
+            if command -v wmctrl >/dev/null 2>&1; then
+              wmctrl -x -a Navigator.firefox-esr || wmctrl -a Firefox || true
+            fi
+            [ -n "$1" ] && exec firefox-esr --new-tab "$1"
+            exit 0
+          fi
+          if command -v firefox-esr >/dev/null 2>&1; then
+            exec firefox-esr "$@"
+          elif command -v falkon >/dev/null 2>&1; then
+            exec falkon "$@"
+          elif command -v epiphany-browser >/dev/null 2>&1; then
+            exec epiphany-browser "$@"
+          fi
+          EOF
+            chmod +x /usr/local/bin/zx-browser
+
+            # Real Dark Theme defaults for GTK3, XFCE4, Panel & Terminal
+            cat > /root/.config/gtk-3.0/settings.ini << "EOF"
+          [Settings]
+          gtk-theme-name=Adwaita-dark
+          gtk-icon-theme-name=Adwaita
+          gtk-application-prefer-dark-theme=1
+          gtk-font-name=DejaVu Sans 10
+          EOF
+            cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml << "EOF"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xsettings" version="1.0">
+            <property name="Net" type="empty">
+              <property name="ThemeName" type="string" value="Adwaita-dark"/>
+              <property name="IconThemeName" type="string" value="Adwaita"/>
+            </property>
+            <property name="Xft" type="empty">
+              <property name="DPI" type="int" value="110"/>
+              <property name="Antialias" type="int" value="1"/>
+              <property name="Hinting" type="int" value="1"/>
+              <property name="RGBA" type="string" value="rgb"/>
+            </property>
+          </channel>
+          EOF
+            cat > /root/.config/xfce4/terminal/terminalrc << "EOF"
+          [Configuration]
+          ColorForeground=#e6edf7
+          ColorBackground=#0b1020
+          ColorCursor=#a855f7
+          ColorBackgroundVary=FALSE
+          FontName=DejaVu Sans Mono 11
+          MiscAlwaysShowTabs=FALSE
+          MiscBordersDefault=TRUE
+          MiscConfirmClose=FALSE
+          ScrollingLines=2000
+          EOF
+            cat > /root/.config/pulse/default.pa << "EOF"
+          load-module module-null-sink sink_name=deskbox_sink sink_properties=device.description=ZX_Audio
+          set-default-sink deskbox_sink
+          load-module module-simple-protocol-tcp source=deskbox_sink.monitor rate=44100 format=s16le channels=2 record=true port=4712 listen=127.0.0.1
+          load-module module-native-protocol-tcp auth-anonymous=1 listen=127.0.0.1 port=4713
+          EOF
 
             # Real .EXE runner script (double-click any .exe inside Thunar!)
             cat > /usr/local/bin/zx-run-exe << "EOF"
@@ -149,6 +250,7 @@ jobs:
           export WINEPREFIX=/root/.wine
           export BOX64_DYNAREC=1
           export BOX64_NOBANNER=1
+          export PULSE_SERVER=127.0.0.1
           export DISPLAY="${DISPLAY:-:1}"
           mkdir -p "$WINEPREFIX"
           exec /opt/deskbox/bin/libbox64.so "$WINEBIN" "$EXE"
@@ -172,7 +274,7 @@ jobs:
             cat > /root/Desktop/Browser.desktop << "EOF"
           [Desktop Entry]
           Name=Web Browser
-          Exec=env MOZ_DISABLE_CONTENT_SANDBOX=1 /usr/local/bin/zx-browser
+          Exec=/usr/local/bin/zx-browser
           Icon=web-browser
           Type=Application
           EOF
@@ -214,6 +316,8 @@ jobs:
           export QT_X11_NO_MITSHM=1
           export NO_AT_BRIDGE=1
           export MOZ_DISABLE_CONTENT_SANDBOX=1
+          export GTK_THEME=Adwaita:dark
+          export PULSE_SERVER=127.0.0.1
           mkdir -p "$XDG_RUNTIME_DIR"
           chmod 700 "$XDG_RUNTIME_DIR"
           exec dbus-launch --exit-with-session startxfce4
@@ -275,6 +379,7 @@ jobs:
         run: |
           mkdir -p /tmp/prev_manifest
           gh release download "${{ inputs.release_tag }}" --pattern "packages-manifest.json" --dir /tmp/prev_manifest --clobber 2>/dev/null || \
+            gh release download "packs-v2" --pattern "packages-manifest.json" --dir /tmp/prev_manifest --clobber 2>/dev/null || \
             gh release download "packs-v1" --pattern "packages-manifest.json" --dir /tmp/prev_manifest --clobber 2>/dev/null || true
           python3 - <<'PY'
           import hashlib, json, os
@@ -305,9 +410,9 @@ jobs:
               return size_mb, h.hexdigest(), f"{base_url}/{filename}"
 
           specs = [
-              ("ubuntu24-xfce", "Ubuntu 24.04 LTS Full (XFCE + Browser)", "desktop",
-               "Full offline-ready ARM64 Ubuntu 24.04 + XFCE4 + Firefox ESR + Dev Tools + Wine .EXE handler.", "24.04-full",
-               "ubuntu24-xfce-arm64.tar.xz", 280, True, "containers/ubuntu24-xfce", "startxfce4"),
+              ("ubuntu24-xfce", "Ubuntu 24.04 Pro (Dark + Audio + Browser)", "desktop",
+               "Offline-ready Ubuntu 24.04 Dark XFCE4 + fast Firefox ESR + PulseAudio + Dev + Wine .EXE.", "24.04-pro",
+               "ubuntu24-xfce-arm64.tar.xz", 235, True, "containers/ubuntu24-xfce", "startxfce4"),
               ("wine-box64-exe", "Wine + Box64 (.exe Support Pack)", "windows",
                "Official Kron4ek Wine 11.23 amd64 — runs Windows .exe apps via Box64.", "11.23",
                "wine-box64-arm64.tar.xz", 96, True, "runtimes/wine-box64", "wine64 explorer"),
