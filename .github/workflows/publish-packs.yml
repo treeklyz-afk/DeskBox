@@ -6,7 +6,11 @@ on:
       release_tag:
         description: "GitHub Release tag for online packs"
         required: true
-        default: "packs-v1"
+        default: "packs-v4"
+      build_zx_bundle:
+        description: "Build single ALL-IN-ONE zx-desktop-all-in-one.tar.gz"
+        type: boolean
+        default: true
       build_debian_lxqt:
         description: "Build real Debian 12 + LXQt ARM64 rootfs"
         type: boolean
