@@ -153,7 +153,7 @@ jobs:
             OBJCOPY="$OBJCOPY" \
             OBJDUMP="$OBJDUMP" \
             PROOT_UNBUNDLE_LOADER="/data/user/0/com.deskbox.app/files/proot_loader" \
-            CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -DARG_MAX=131072 -DVERSION=\\\"5.1.107.106\\\" -I. -I/tmp/proot/src -I/tmp/talloc_build" \
+            CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -DARG_MAX=131072 -DVERSION=\\\"5.1.107.106\\\" -DPROOT_UNBUNDLE_LOADER=\\\"/data/user/0/com.deskbox.app/files/proot_loader\\\" -I. -I/tmp/proot/src -I/tmp/talloc_build" \
             CFLAGS="-O2 -fPIE -fPIC -Wno-error -Wno-unused-parameter -Wno-implicit-function-declaration" \
             LDFLAGS="-pie -L/tmp/talloc_build -Wl,-Bstatic -ltalloc -Wl,-Bdynamic -Wl,-z,noexecstack -Wl,-z,max-page-size=16384"
 
