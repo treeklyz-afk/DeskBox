@@ -244,9 +244,13 @@ Java_com_deskbox_app_NativeBridge_nativeTouchEvent(
                 state.maxPointersInGesture = pointerCount;
                 state.twoFingerLastY = y;
                 state.twoFingerScrollAccum = 0.0f;
-                uint8_t btn = state.rightClickLock ? 4 : 1;
-                state.draggingActive = true;
-                vnc.SendPointer(px, py, btn);
+                // Only send left press cleanly on single finger; prevents accidental multi-window launches on rapid taps
+                if (pointerCount == 1 && (now - state.lastPointerSendTime) >= 0.025) {
+                    uint8_t btn = state.rightClickLock ? 4 : 1;
+                    state.draggingActive = true;
+                    vnc.SendPointer(px, py, btn);
+                    state.lastPointerSendTime = now;
+                }
             } else if (action == 5) { // ACTION_POINTER_DOWN (2nd finger -> release left drag, start scroll/right-click)
                 vnc.SendPointer(px, py, 0);
                 state.draggingActive = false;

@@ -839,7 +839,7 @@ void RenderDesktopOs(AppState& state) {
             }
             ImGui::SameLine(0, 5.0f * s);
             if (ImGui::SmallButton("Browser")) {
-                state.PushAction("SHELL_CMD|DISPLAY=:1 sh -c 'if [ -x /usr/local/bin/zx-browser ]; then /usr/local/bin/zx-browser & elif command -v firefox-esr >/dev/null; then firefox-esr & elif command -v falkon >/dev/null; then falkon & elif command -v chromium >/dev/null; then chromium --no-sandbox --disable-dev-shm-usage & else xfce4-terminal -e sh -c \"echo Installing Browser...; apt-get update && apt-get install -y falkon && falkon\" & fi'");
+                state.PushAction("SHELL_CMD|DISPLAY=:1 sh -c 'if [ -x /usr/local/bin/zx-browser ]; then /usr/local/bin/zx-browser & else xfce4-terminal -e sh -c \"echo Installing Browser...; apt-get update && apt-get install -y falkon && falkon\" & fi'");
             }
             ImGui::SameLine(0, 5.0f * s);
             if (ImGui::SmallButton(".EXE")) {

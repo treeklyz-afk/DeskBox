@@ -97,11 +97,11 @@ void RenderModals(AppState& state) {
         ImGui::Begin("##about_modal", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
         ImGui::SetWindowFontScale(1.22f);
-        ImGui::TextColored(p.accent, "ZX Desktop OS v2.2.0");
+        ImGui::TextColored(p.accent, "ZX Desktop OS v2.3.0");
         ImGui::SetWindowFontScale(1.0f);
         ImGui::TextColored(p.emerald, "Powered by ZX Studio");
         ImGui::Separator();
-        ImGui::TextWrapped("Ubuntu 24.04 LTS Full (100%% Offline after 1-time setup)\nPre-loaded: XFCE4, Firefox ESR, Dev Tools, Wine .EXE handler\nFast RFB/CopyRect + Direct Touch + Real IME Keyboard\nDevice: %s (%s)",
+        ImGui::TextWrapped("Ubuntu 24.04 Pro (Auto Dark Theme + Live Audio + Fast Browser)\nOne-time offline setup in /sdcard/DeskBox/Packs\nHD GLES3 + RFB CopyRect + Direct Touch + Real IME Keyboard\nDevice: %s (%s)",
                            state.telemetry.deviceModel.c_str(), state.telemetry.abi.c_str());
         ImGui::Dummy(ImVec2(0, 10.0f * s));
         if (ImGui::Button("Close", ImVec2(-1.0f, 38.0f * s))) {

@@ -138,7 +138,7 @@ class PackageManager(
     fun refreshRemoteManifest() {
         scope.launch {
             onLog("[Packages] Checking manifest (works offline if already installed)...")
-            val urls = listOf(RELEASE_MANIFEST_URL, LEGACY_MANIFEST_URL, FALLBACK_MANIFEST_URL)
+            val urls = listOf(RELEASE_MANIFEST_URL, V2_MANIFEST_URL, LEGACY_MANIFEST_URL, FALLBACK_MANIFEST_URL)
             for (url in urls) {
                 val ok = runCatching {
                     val req = Request.Builder().url(url).build()
@@ -148,7 +148,8 @@ class PackageManager(
                         // Cache latest manifest locally for future offline boots!
                         runCatching { File(context.filesDir, "cached_manifest.json").writeText(body) }
                         val label = when (url) {
-                            RELEASE_MANIFEST_URL -> "packs-v2"
+                            RELEASE_MANIFEST_URL -> "packs-v3"
+                            V2_MANIFEST_URL -> "packs-v2"
                             LEGACY_MANIFEST_URL -> "packs-v1"
                             else -> "github"
                         }

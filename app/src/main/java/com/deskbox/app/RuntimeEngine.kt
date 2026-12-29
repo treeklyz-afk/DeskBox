@@ -150,11 +150,19 @@ class RuntimeEngine(
                 if (resolvedId.contains("ubuntu")) "startxfce4" else "startlxqt"
             }
 
-            // Prepare real DNS + localhost files so apt update, curl, localhost servers & browsing work inside PRoot!
+        // Prepare real DNS + localhost files so apt update, curl, localhost servers & browsing work inside PRoot!
             ensureLinuxNetworkFiles()
+            // Auto-apply sleek Dark Theme, fast low-RAM singleton Firefox, crisp HD DPI, and PulseAudio config
+            // (works even on previously downloaded offline rootfs!)
+            applyLinuxPolishConfigs(rootfsDir)
 
-            // Bulletproof PRoot + TigerVNC Xvnc boot script:
-            // Keeps Xvnc alive in foreground with `wait $VNC_PID` so D-Bus warnings never kill the desktop!
+            if (audioEnabled) {
+                audioBridge.start("127.0.0.1", 4712)
+            } else {
+                audioBridge.stop()
+            }
+
+            // Bulletproof fast PRoot + TigerVNC Xvnc + PulseAudio boot script:
             val bootScript = buildString {
                 append("rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true; ")
                 append("mkdir -p /tmp/.X11-unix /tmp/runtime-root /run/dbus /dev/shm /etc/profile.d; ")
@@ -167,6 +175,8 @@ class RuntimeEngine(
                 append("export QT_X11_NO_MITSHM=1; ")
                 append("export GDK_CORE_DEVICE_EVENTS=1; ")
                 append("export MOZ_DISABLE_CONTENT_SANDBOX=1; ")
+                append("export GTK_THEME=Adwaita:dark; ")
+                append("export PULSE_SERVER=127.0.0.1; ")
                 append("export LANG=C.UTF-8; ")
                 append("export DISPLAY=:1; ")
                 append("cat > /etc/profile.d/deskbox.sh << 'EOF'\n")
@@ -175,29 +185,40 @@ class RuntimeEngine(
                 append("export QT_X11_NO_MITSHM=1\n")
                 append("export NO_AT_BRIDGE=1\n")
                 append("export MOZ_DISABLE_CONTENT_SANDBOX=1\n")
+                append("export GTK_THEME=Adwaita:dark\n")
+                append("export PULSE_SERVER=127.0.0.1\n")
                 append("export PATH=/opt/deskbox/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n")
                 append("EOF\n")
                 append("chmod +x /etc/profile.d/deskbox.sh 2>/dev/null || true; ")
+                if (audioEnabled) {
+                    append("if command -v pulseaudio >/dev/null 2>&1; then ")
+                    append("  pulseaudio --kill 2>/dev/null || true; ")
+                    append("  pulseaudio --start --exit-idle-time=-1 --disable-shm=true -n -F /root/.config/pulse/default.pa >/dev/null 2>&1 || true; ")
+                    append("  echo '[Audio] PulseAudio server started on 127.0.0.1:4712'; ")
+                    append("fi; ")
+                }
                 append("VNCBIN=\$(command -v Xtigervnc || command -v Xvnc || true); ")
                 append("if [ -z \"\$VNCBIN\" ]; then ")
                 append("  echo '[Error] Xtigervnc/Xvnc missing inside rootfs. Re-install pack from Tools tab.'; ")
                 append("  exit 127; ")
                 append("fi; ")
-                append("echo \"[DeskBox] Starting \$VNCBIN :1 ($realRes)...\"; ")
-                append("\$VNCBIN :1 -geometry $realRes -depth 24 -rfbport 5901 -SecurityTypes None -localhost=yes -nolisten tcp -pn -br -AlwaysShared & ")
+                append("echo \"[ZX] Booting HD display \$VNCBIN :1 ($realRes)...\"; ")
+                append("\$VNCBIN :1 -geometry $realRes -depth 24 -rfbport 5901 -SecurityTypes None -localhost=yes -nolisten tcp -pn -br -noreset -AlwaysShared & ")
                 append("VNC_PID=\$!; ")
-                append("for i in 1 2 3 4 5 6 7 8 9 10 11 12; do ")
+                append("for i in \$(seq 1 30); do ")
                 append("  [ -S /tmp/.X11-unix/X1 ] && break; ")
-                append("  sleep 0.25; ")
+                append("  sleep 0.1; ")
                 append("done; ")
-                append("command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#0c1830' 2>/dev/null || true; ")
-                append("echo \"[DeskBox] Starting real desktop session: $sessionCmd...\"; ")
+                append("command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#080D18' 2>/dev/null || true; ")
+                append("command -v xrdb >/dev/null 2>&1 && printf 'Xft.dpi: 110\\nXft.antialias: 1\\nXft.hinting: 1\\n' | xrdb -merge 2>/dev/null || true; ")
+                append("echo \"[ZX] Launching dark desktop session: $sessionCmd...\"; ")
+                append("unset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS; ")
                 append("if command -v dbus-launch >/dev/null 2>&1; then ")
                 append("  (dbus-launch --exit-with-session $sessionCmd || startxfce4 || startlxqt || openbox || xterm) & ")
                 append("else ")
                 append("  ($sessionCmd || startxfce4 || startlxqt || openbox || xterm) & ")
                 append("fi; ")
-                append("echo \"[DeskBox] Xvnc ready (PID \$VNC_PID). Connecting real desktop display...\"; ")
+                append("echo \"[ZX] Display ready (PID \$VNC_PID). Opening desktop...\"; ")
                 append("wait \$VNC_PID")
             }
 
@@ -215,6 +236,90 @@ class RuntimeEngine(
             onLog("[PRoot] Booting $resolvedId (offline local rootfs)...")
             launchVncWatcher(5901)
             runManagedProcess(cmd, buildRuntimeEnv(rootfsDir, gpuMode, box64Dynarec, false))
+        }
+    }
+
+    private fun applyLinuxPolishConfigs(rootfsDir: File) {
+        runCatching {
+            val gtkDir = File(rootfsDir, "root/.config/gtk-3.0").apply { mkdirs() }
+            File(gtkDir, "settings.ini").writeText(
+                "[Settings]\ngtk-theme-name=Adwaita-dark\ngtk-icon-theme-name=Adwaita\ngtk-application-prefer-dark-theme=1\ngtk-font-name=DejaVu Sans 10\n"
+            )
+            val xfconfDir = File(rootfsDir, "root/.config/xfce4/xfconf/xfce-perchannel-xml").apply { mkdirs() }
+            File(xfconfDir, "xsettings.xml").writeText(
+                """<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xsettings" version="1.0">
+  <property name="Net" type="empty">
+    <property name="ThemeName" type="string" value="Adwaita-dark"/>
+    <property name="IconThemeName" type="string" value="Adwaita"/>
+  </property>
+  <property name="Xft" type="empty">
+    <property name="DPI" type="int" value="110"/>
+    <property name="Antialias" type="int" value="1"/>
+    <property name="Hinting" type="int" value="1"/>
+    <property name="RGBA" type="string" value="rgb"/>
+  </property>
+</channel>
+"""
+            )
+            val termDir = File(rootfsDir, "root/.config/xfce4/terminal").apply { mkdirs() }
+            File(termDir, "terminalrc").writeText(
+                "[Configuration]\nColorForeground=#e6edf7\nColorBackground=#0b1020\nColorCursor=#a855f7\nColorBackgroundVary=FALSE\nFontName=DejaVu Sans Mono 11\nMiscAlwaysShowTabs=FALSE\nMiscConfirmClose=FALSE\nScrollingLines=2000\n"
+            )
+            val pulseDir = File(rootfsDir, "root/.config/pulse").apply { mkdirs() }
+            File(pulseDir, "default.pa").writeText(
+                "load-module module-null-sink sink_name=deskbox_sink sink_properties=device.description=ZX_Audio\n" +
+                    "set-default-sink deskbox_sink\n" +
+                    "load-module module-simple-protocol-tcp source=deskbox_sink.monitor rate=44100 format=s16le channels=2 record=true port=4712 listen=127.0.0.1\n" +
+                    "load-module module-native-protocol-tcp auth-anonymous=1 listen=127.0.0.1 port=4713\n"
+            )
+            // Fast low-RAM dark-theme singleton Firefox ESR profile + launcher!
+            val ffProf = File(rootfsDir, "root/.mozilla/firefox/zxdefault.default-esr").apply { mkdirs() }
+            File(ffProf, "user.js").writeText(
+                """user_pref("dom.ipc.processCount", 2);
+user_pref("layers.acceleration.disabled", true);
+user_pref("gfx.webrender.software", true);
+user_pref("gfx.webrender.all", false);
+user_pref("browser.tabs.warnOnClose", false);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.sessionstore.resume_from_crash", false);
+user_pref("browser.startup.page", 1);
+user_pref("browser.startup.homepage", "https://www.google.com");
+user_pref("trailhead.firstrun.didSeeAboutWelcome", true);
+user_pref("datareporting.policy.firstRunURL", "");
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("ui.systemUsesDarkTheme", 1);
+user_pref("layout.css.prefers-color-scheme.content-override", 0);
+user_pref("extensions.activeThemeID", "firefox-compact-dark@mozilla.org");
+user_pref("media.cubeb.sandbox", false);
+user_pref("media.autoplay.default", 0);
+"""
+            )
+            val ffRoot = File(rootfsDir, "root/.mozilla/firefox").apply { mkdirs() }
+            File(ffRoot, "profiles.ini").writeText(
+                "[Profile0]\nName=zxdefault\nIsRelative=1\nPath=zxdefault.default-esr\nDefault=1\n\n[General]\nStartWithLastProfile=1\nVersion=2\n"
+            )
+            val binDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
+            val browserScript = File(binDir, "zx-browser")
+            browserScript.writeText(
+                """#!/bin/sh
+export DISPLAY="${'$'}{DISPLAY:-:1}"
+export MOZ_DISABLE_CONTENT_SANDBOX=1
+export PULSE_SERVER=127.0.0.1
+export XDG_RUNTIME_DIR=/tmp/runtime-root
+if pgrep -f "firefox-esr" >/dev/null 2>&1; then
+  command -v wmctrl >/dev/null 2>&1 && (wmctrl -x -a Navigator.firefox-esr || wmctrl -a Firefox || true)
+  [ -n "${'$'}1" ] && exec firefox-esr --new-tab "${'$'}1"
+  exit 0
+fi
+if command -v firefox-esr >/dev/null 2>&1; then exec firefox-esr "${'$'}@"
+elif command -v falkon >/dev/null 2>&1; then exec falkon "${'$'}@"
+elif command -v epiphany-browser >/dev/null 2>&1; then exec epiphany-browser "${'$'}@"
+fi
+"""
+            )
+            browserScript.setExecutable(true, false)
         }
     }
 
@@ -370,6 +475,7 @@ class RuntimeEngine(
     }
 
     fun stopSession() {
+        audioBridge.stop()
         onVncDisconnect()
         activeProcess?.let { proc ->
             runCatching { proc.destroy() }
