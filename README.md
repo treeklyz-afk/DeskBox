@@ -3,24 +3,24 @@
 **ZX Desktop OS** (`com.deskbox.app`, powered by **ZX Studio**) is an Android (`arm64-v8a`, no root) desktop computer environment built with **Native C++17 + Dear ImGui v1.91.5 (OpenGL ES 3.0)**, powered by **pure-NDK 16 KB aligned Box64 v0.4.4 (ARM64 Dynarec)** and **pure-NDK `termux/proot` (static `libtalloc.a`, zero `patchelf`)**, streaming **Debian 12 + LXQt**, **Ubuntu 24.04 + XFCE4**, **Wine 11.23 amd64**, **DXVK 3.2.1**, **Mesa Turnip v25.1.0-R2**, and **VirGL Universal**.
 
 ## Releases & Verified Downloads
-- **App APK (`v2.2.0`):** https://github.com/treeklyz-afk/DeskBox/releases/tag/v2.2.0
+- **App APK (`v2.3.0`):** https://github.com/treeklyz-afk/DeskBox/releases/tag/v2.3.0
 - **Core Native Runtime (`core-runtime-v2` — bundled in APK):** https://github.com/treeklyz-afk/DeskBox/releases/tag/core-runtime-v2
   - `libbox64.so` (`ptitSeb/box64 v0.4.4`, ARM64 Dynarec ON, 16 KB aligned)
   - `libproot.so`, `libproot_loader.so` (`termux/proot v5.1.107.106` compiled directly with NDK r26c + static `libtalloc.a`, `NEEDED: [libc.so]` only — fixes Android 16 `code 139` SIGSEGV caused by `patchelf`)
-- **Online Packs (`packs-v2` — single Ubuntu 24.04 Full edition, downloaded once & runs 100% offline from `/sdcard/DeskBox/Packs`):** https://github.com/treeklyz-afk/DeskBox/releases/tag/packs-v2
-  - `ubuntu24-xfce-arm64.tar.xz` (`209 MB`) — Full ARM64 Ubuntu 24.04 LTS + XFCE4 + **Firefox ESR (non-snap)** + Python 3 + Git + Mousepad + Ristretto + Galculator + File Roller/7z + Task Manager + **`zx-run-exe` double-click `.exe` handler** + Desktop shortcuts
+- **Online Packs (`packs-v3` — single Ubuntu 24.04 Pro edition, downloaded once & runs 100% offline from `/sdcard/DeskBox/Packs`):** https://github.com/treeklyz-afk/DeskBox/releases/tag/packs-v3
+  - `ubuntu24-xfce-arm64.tar.xz` (`238 MB`) — Ubuntu 24.04 Pro: **Auto Dark Theme (`Adwaita-dark`)**, **PulseAudio**, **Fast Singleton Firefox ESR**, `wmctrl`/`xdotool`, Python 3, Git, Mousepad, Ristretto, Galculator, File Roller/7z, Task Manager, **`zx-run-exe` double-click `.exe` handler**
   - `wine-box64-arm64.tar.xz` (`96 MB`) — Kron4ek Wine 11.23 amd64
   - `virgl-universal-arm64.tar.xz` (`4 MB`) — Termux `virglrenderer-bin` 1.3.0 + `angle-android` + `libepoxy`
   - `mesa-turnip-arm64.tar.xz` (`2 MB`) — Winlator Turnip v25.1.0-R2 Vulkan (Adreno)
   - `dxvk-vkd3d.tar.xz` (`10 MB`) — DXVK 3.2.1 (DirectX -> Vulkan)
   - `packages-manifest.json` — Live manifest with exact sizes & SHA-256 hashes
 
-## What's New in `v2.2.0`
-- **Single Flagship Desktop (`Ubuntu 24.04 LTS Full`):** One powerful Linux desktop pre-loaded with Firefox ESR browser, dev tools, office/archive utilities, and `.exe` double-click support in Thunar.
-- **100% Offline After Setup:** Saved permanently in `/sdcard/DeskBox/Packs` — internet is only needed for web browsing or downloading new apps/packs.
-- **Real Android IME Keyboard (`BaseInputConnection`):** 1-tap **`[KB]`** pill right beside **`[ZX]`** (plus auto-open when tapping `Term`), full Gboard/Realme typing (`commitText`, backspace, spaces, Enter, Tab, arrows, sticky `Ctrl`/`Alt`).
-- **Non-Clipping 2-Row Floating Dock:** Compact rounded glass dock (`Touch/Pad | L | R | KB | Ctrl | Alt | Esc | Tab | ^ | v` / `Term | Browser | .EXE | Log | Exit | Hide`) — zero right-edge clipping on landscape phones.
-- **Direct Real Linux Mode + Fast Streaming:** RFB `CopyRect` + dirty-rect `glTexSubImage2D`, Direct Touch + 2-finger scroll/right-click, Mali-G68 MC4 safe GPU env, working `/etc/resolv.conf` & `/etc/hosts` (`localhost`).
+## What's New in `v2.3.0`
+- **Real Live Audio (`AudioBridge.kt`):** Low-latency Android `AudioTrack` (44.1 kHz Stereo) streaming PulseAudio (`127.0.0.1:4712`) directly to phone speakers/headphones.
+- **Auto Dark Theme & Crisp HD Graphics:** `Adwaita-dark` GTK3/XFCE4, dark `#0b1020` terminal, deep `#080D18` wallpaper, dark Firefox UI/websites, `Xft.dpi: 110`, Xvnc `-noreset`.
+- **No Duplicate Firefox / Lag:** Singleton `zx-browser` (`wmctrl` focus) + low-RAM `user.js` (`dom.ipc.processCount=2`, software WebRender, zero extra welcome/privacy tabs).
+- **All-In-One Resource Setup Screen:** 4-pack live checklist + master progress bar + 1-tap `Download & Install All (Offline)` -> permanently stored in `/sdcard/DeskBox/Packs`.
+- **Real Android IME Keyboard + Non-Clipping 2-Row Dock + Direct Touch Debounce.**
 
 ## Honest Technical Notes
 - **PRoot is rootless Linux userspace**, not a full VM; `systemd` does not run automatically inside PRoot.
