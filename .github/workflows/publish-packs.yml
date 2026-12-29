@@ -39,7 +39,7 @@ jobs:
           df -h
 
       - name: Set up QEMU (arm64 emulation on x86_64 runner)
-        if: inputs.build_debian_lxqt || inputs.build_ubuntu_xfce
+        if: inputs.build_debian_lxqt || inputs.build_ubuntu_xfce || inputs.build_zx_bundle
         uses: docker/setup-qemu-action@v3
         with:
           platforms: arm64
@@ -373,14 +373,78 @@ jobs:
 
           ls -lh packs/
 
+      - name: Build Single All-In-One zx-desktop-all-in-one.tar.gz (Ubuntu + Fixed Net + Audio + Wine + DXVK + GPU)
+        if: inputs.build_zx_bundle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends pigz || true
+          rm -rf /tmp/zx_src /tmp/zx_bundle
+          mkdir -p /tmp/zx_src /tmp/zx_bundle packs
+          echo "=== Downloading verified packs-v3 components (fast GitHub CDN) ==="
+          gh release download packs-v3 --pattern "*.tar.xz" --dir /tmp/zx_src --clobber
+          echo "=== Extracting Ubuntu 24.04 Pro rootfs ==="
+          tar -xJf /tmp/zx_src/ubuntu24-xfce-arm64.tar.xz -C /tmp/zx_bundle
+          echo "=== Baking Wine 11.23, DXVK 3.2.1, VirGL & Turnip inside rootfs ==="
+          mkdir -p /tmp/zx_bundle/opt/wine /tmp/zx_bundle/opt/dxvk /tmp/zx_bundle/opt/drivers/virgl /tmp/zx_bundle/opt/drivers/turnip /tmp/zx_bundle/opt/deskbox/bin
+          tar -xJf /tmp/zx_src/wine-box64-arm64.tar.xz -C /tmp/zx_bundle/opt/wine
+          tar -xJf /tmp/zx_src/dxvk-vkd3d.tar.xz -C /tmp/zx_bundle/opt/dxvk
+          tar -xJf /tmp/zx_src/virgl-universal-arm64.tar.xz -C /tmp/zx_bundle/opt/drivers/virgl
+          tar -xJf /tmp/zx_src/mesa-turnip-arm64.tar.xz -C /tmp/zx_bundle/opt/drivers/turnip
+
+          # Ensure PRoot DNS & Firefox networking fix are baked directly into the bundle
+          printf "hosts: files dns\nnetworks: files\npasswd: files\ngroup: files\nshadow: files\n" > /tmp/zx_bundle/etc/nsswitch.conf
+          printf "127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n" > /tmp/zx_bundle/etc/hosts
+          printf "options timeout:2 attempts:2 single-request-reopen\nnameserver 8.8.8.8\nnameserver 1.1.1.1\nnameserver 9.9.9.9\n" > /tmp/zx_bundle/etc/resolv.conf
+
+          mkdir -p /tmp/zx_bundle/root/.mozilla/firefox/zxdefault.default-esr
+          cat > /tmp/zx_bundle/root/.mozilla/firefox/zxdefault.default-esr/user.js << "UJ"
+          user_pref("network.process.enabled", false);
+          user_pref("security.sandbox.socket.process.level", 0);
+          user_pref("security.sandbox.content.level", 0);
+          user_pref("security.sandbox.gpu.level", 0);
+          user_pref("network.dns.disableIPv6", true);
+          user_pref("network.trr.mode", 5);
+          user_pref("network.http.http3.enabled", false);
+          user_pref("network.proxy.type", 0);
+          user_pref("dom.ipc.processCount", 2);
+          user_pref("layers.acceleration.disabled", true);
+          user_pref("gfx.webrender.software", true);
+          user_pref("gfx.webrender.all", false);
+          user_pref("browser.tabs.warnOnClose", false);
+          user_pref("browser.shell.checkDefaultBrowser", false);
+          user_pref("browser.sessionstore.resume_from_crash", false);
+          user_pref("browser.startup.page", 1);
+          user_pref("browser.startup.homepage", "https://www.google.com");
+          user_pref("trailhead.firstrun.didSeeAboutWelcome", true);
+          user_pref("datareporting.policy.firstRunURL", "");
+          user_pref("datareporting.policy.dataSubmissionEnabled", false);
+          user_pref("browser.aboutwelcome.enabled", false);
+          user_pref("ui.systemUsesDarkTheme", 1);
+          user_pref("layout.css.prefers-color-scheme.content-override", 0);
+          user_pref("extensions.activeThemeID", "firefox-compact-dark@mozilla.org");
+          user_pref("media.cubeb.sandbox", false);
+          user_pref("media.autoplay.default", 0);
+          UJ
+
+          echo "=== Compressing single fast-extracting zx-desktop-all-in-one.tar.gz ==="
+          if command -v pigz >/dev/null 2>&1; then
+            tar -cf - -C /tmp/zx_bundle . | pigz -5 > packs/zx-desktop-all-in-one.tar.gz
+          else
+            tar -czf packs/zx-desktop-all-in-one.tar.gz -C /tmp/zx_bundle .
+          fi
+          rm -rf /tmp/zx_src /tmp/zx_bundle
+          ls -lh packs/zx-desktop-all-in-one.tar.gz
+
       - name: Generate real packages-manifest.json with exact sizes & SHA-256 checksums
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p /tmp/prev_manifest
           gh release download "${{ inputs.release_tag }}" --pattern "packages-manifest.json" --dir /tmp/prev_manifest --clobber 2>/dev/null || \
-            gh release download "packs-v2" --pattern "packages-manifest.json" --dir /tmp/prev_manifest --clobber 2>/dev/null || \
-            gh release download "packs-v1" --pattern "packages-manifest.json" --dir /tmp/prev_manifest --clobber 2>/dev/null || true
+            gh release download "packs-v3" --pattern "packages-manifest.json" --dir /tmp/prev_manifest --clobber 2>/dev/null || \
+            gh release download "packs-v2" --pattern "packages-manifest.json" --dir /tmp/prev_manifest --clobber 2>/dev/null || true
           python3 - <<'PY'
           import hashlib, json, os
           from datetime import date
@@ -409,41 +473,57 @@ jobs:
                       h.update(chunk)
               return size_mb, h.hexdigest(), f"{base_url}/{filename}"
 
-          specs = [
-              ("ubuntu24-xfce", "Ubuntu 24.04 Pro (Dark + Audio + Browser)", "desktop",
-               "Offline-ready Ubuntu 24.04 Dark XFCE4 + fast Firefox ESR + PulseAudio + Dev + Wine .EXE.", "24.04-pro",
-               "ubuntu24-xfce-arm64.tar.xz", 235, True, "containers/ubuntu24-xfce", "startxfce4"),
-              ("wine-box64-exe", "Wine + Box64 (.exe Support Pack)", "windows",
-               "Official Kron4ek Wine 11.23 amd64 — runs Windows .exe apps via Box64.", "11.23",
-               "wine-box64-arm64.tar.xz", 96, True, "runtimes/wine-box64", "wine64 explorer"),
-              ("virgl-universal", "VirGL Universal Driver (Mali/All)", "gpu",
-               "Real Termux virglrenderer-bin 1.3.0 + angle-android + libepoxy for Mali/PowerVR/All GPUs.", "1.3.0",
-               "virgl-universal-arm64.tar.xz", 4, True, "drivers/virgl", ""),
-              ("mesa-turnip", "Mesa Turnip Vulkan (Snapdragon)", "gpu",
-               "Official Winlator Turnip v25.1.0-R2 Vulkan driver for Adreno GPUs.", "25.1.0-R2",
-               "mesa-turnip-arm64.tar.xz", 2, False, "drivers/turnip", ""),
-              ("dxvk-vkd3d", "DXVK 3.2.1 (DirectX -> Vulkan)", "windows",
-               "Official DXVK 3.2.1 translating DirectX 8/9/10/11 to Vulkan.", "3.2.1",
-               "dxvk-vkd3d.tar.xz", 10, False, "drivers/dxvk", ""),
-          ]
-
           pkgs = []
-          for pid, name, cat, desc, ver, fname, fmb, rec, subdir, cmd in specs:
-              sz, sha, url = meta(pid, fname, fmb)
+          if os.path.exists("packs/zx-desktop-all-in-one.tar.gz"):
+              sz, sha, url = meta("zx-desktop-bundle", "zx-desktop-all-in-one.tar.gz", 520)
               pkgs.append({
-                  "id": pid,
-                  "name": name,
-                  "category": cat,
-                  "description": desc,
-                  "version": ver,
+                  "id": "zx-desktop-bundle",
+                  "name": "ZX Ubuntu All-In-One Pack",
+                  "category": "desktop",
+                  "description": "Single fast file: Ubuntu 24.04 Dark + Firefox (Net Fixed) + Audio + Wine 11.23 + DXVK + GPU.",
+                  "version": "2.4.0",
                   "size_mb": sz,
-                  "archive_type": "tar.xz",
+                  "archive_type": "tar.gz",
                   "sha256": sha,
                   "url": url,
-                  "recommended": rec,
-                  "install_subdir": subdir,
-                  "desktop_cmd": cmd
+                  "recommended": True,
+                  "install_subdir": "containers/ubuntu24-xfce",
+                  "desktop_cmd": "startxfce4"
               })
+          else:
+              specs = [
+                  ("ubuntu24-xfce", "Ubuntu 24.04 Pro (Dark + Audio + Browser)", "desktop",
+                   "Offline-ready Ubuntu 24.04 Dark XFCE4 + fast Firefox ESR + PulseAudio + Dev + Wine .EXE.", "24.04-pro",
+                   "ubuntu24-xfce-arm64.tar.xz", 238, True, "containers/ubuntu24-xfce", "startxfce4"),
+                  ("wine-box64-exe", "Wine + Box64 (.exe Support Pack)", "windows",
+                   "Official Kron4ek Wine 11.23 amd64 — runs Windows .exe apps via Box64.", "11.23",
+                   "wine-box64-arm64.tar.xz", 96, True, "runtimes/wine-box64", "wine64 explorer"),
+                  ("virgl-universal", "VirGL Universal Driver (Mali/All)", "gpu",
+                   "Real Termux virglrenderer-bin 1.3.0 + angle-android + libepoxy for Mali/PowerVR/All GPUs.", "1.3.0",
+                   "virgl-universal-arm64.tar.xz", 4, True, "drivers/virgl", ""),
+                  ("mesa-turnip", "Mesa Turnip Vulkan (Snapdragon)", "gpu",
+                   "Official Winlator Turnip v25.1.0-R2 Vulkan driver for Adreno GPUs.", "25.1.0-R2",
+                   "mesa-turnip-arm64.tar.xz", 2, False, "drivers/turnip", ""),
+                  ("dxvk-vkd3d", "DXVK 3.2.1 (DirectX -> Vulkan)", "windows",
+                   "Official DXVK 3.2.1 translating DirectX 8/9/10/11 to Vulkan.", "3.2.1",
+                   "dxvk-vkd3d.tar.xz", 10, False, "drivers/dxvk", ""),
+              ]
+              for pid, name, cat, desc, ver, fname, fmb, rec, subdir, cmd in specs:
+                  sz, sha, url = meta(pid, fname, fmb)
+                  pkgs.append({
+                      "id": pid,
+                      "name": name,
+                      "category": cat,
+                      "description": desc,
+                      "version": ver,
+                      "size_mb": sz,
+                      "archive_type": "tar.xz",
+                      "sha256": sha,
+                      "url": url,
+                      "recommended": rec,
+                      "install_subdir": subdir,
+                      "desktop_cmd": cmd
+                  })
 
           manifest = {
               "schema_version": 1,
