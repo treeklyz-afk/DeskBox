@@ -1,4 +1,5 @@
 #include "app_state.h"
+#include "desktop_os.h"
 #include "vnc_client.h"
 
 #include "imgui.h"
@@ -139,8 +140,8 @@ Java_com_deskbox_app_NativeBridge_nativeTouchEvent(
         io.AddMouseButtonEvent(0, false);
     }
 
-    // Track smooth crosshair & real Xvnc pointer events
-    if (state.sessionRunning && !io.WantCaptureMouse) {
+    // Track smooth crosshair & real Xvnc pointer events when X11 layer is active
+    if (state.sessionRunning && deskbox::os::GetOsState().showX11Layer && !io.WantCaptureMouse) {
         const float fw = static_cast<float>(state.width > 0 ? state.width : 1);
         const float fh = static_cast<float>(state.height > 0 ? state.height : 1);
         const double now = NowSeconds();
