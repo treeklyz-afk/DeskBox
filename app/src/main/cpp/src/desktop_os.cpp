@@ -633,7 +633,7 @@ static void RenderSysInfoApp(AppState& state) {
     ImGui::Text("Storage Free: %.1f GB", state.telemetry.storageFreeGb);
     ImGui::Text("Box64: %s | PRoot: %s", state.core.hasBox64 ? "Bundled (v0.4.4)" : "Missing",
                 state.core.hasProot ? "Bundled (NDK 16KB)" : "Missing");
-    ImGui::Text("Network: %s", g_os.wifiConnected ? "Connected" : "Offline");
+    ImGui::Text("Network: %s (%s)", g_os.wifiConnected ? "WiFi Connected" : "Offline / Cellular", g_os.localIp.c_str());
     ImGui::Text("Battery: %d%%%s", g_os.batteryPct, g_os.batteryCharging ? " (Charging)" : "");
 }
 
@@ -868,11 +868,15 @@ void RenderDesktopOs(AppState& state) {
         ImGui::PopStyleColor();
     }
 
-    // System tray right: RAM | Bat | Clock
+    // System tray right: Net | Bat | Clock
     time_t nowT = std::time(nullptr);
     struct tm* lt = std::localtime(&nowT);
-    char tray[64];
-    std::snprintf(tray, sizeof(tray), "Bat %d%% | %02d:%02d", g_os.batteryPct, lt ? lt->tm_hour : 0, lt ? lt->tm_min : 0);
+    char tray[80];
+    std::snprintf(tray, sizeof(tray), "%s | Bat %d%%%s | %02d:%02d",
+                  g_os.wifiConnected ? "WiFi" : "Net",
+                  g_os.batteryPct,
+                  g_os.batteryCharging ? "+" : "",
+                  lt ? lt->tm_hour : 0, lt ? lt->tm_min : 0);
     float trayW = ImGui::CalcTextSize(tray).x + 62.0f * s;
     ImGui::SameLine(fw - trayW);
     ImGui::TextColored(p.textMuted, "%s", tray);

@@ -92,6 +92,12 @@ class DeskBoxGLView(
                 snap.androidVersion,
                 snap.abi
             )
+            NativeBridge.nativeUpdateTrayInfo(
+                snap.batteryPct,
+                snap.batteryCharging,
+                snap.wifiConnected,
+                snap.localIp
+            )
         }
         pendingPackagesJson.getAndSet(null)?.let { json ->
             NativeBridge.nativeUpdatePackagesJson(json)

@@ -95,5 +95,9 @@ data class TelemetrySnapshot(
     val recommendedGpuMode: String,
     val deviceModel: String,
     val androidVersion: String,
-    val abi: String
+    val abi: String,
+    val batteryPct: Int = 100,
+    val batteryCharging: Boolean = false,
+    val wifiConnected: Boolean = false,
+    val localIp: String = "127.0.0.1"
 )

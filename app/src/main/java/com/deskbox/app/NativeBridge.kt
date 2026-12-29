@@ -42,6 +42,7 @@ object NativeBridge {
     )
     external fun nativeUpdateStoragePermission(granted: Boolean)
     external fun nativeUpdateSafeInsets(top: Float, bottom: Float, left: Float, right: Float)
+    external fun nativeUpdateTrayInfo(batteryPct: Int, charging: Boolean, wifiConnected: Boolean, localIp: String)
     external fun nativeReportError(title: String, detail: String)
     external fun nativeUpdatePackagesJson(json: String)
     external fun nativeUpdateExeAppsJson(json: String)

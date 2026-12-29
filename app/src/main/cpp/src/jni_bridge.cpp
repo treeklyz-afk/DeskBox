@@ -317,6 +317,16 @@ Java_com_deskbox_app_NativeBridge_nativeUpdateSafeInsets(
 }
 
 JNIEXPORT void JNICALL
+Java_com_deskbox_app_NativeBridge_nativeUpdateTrayInfo(
+    JNIEnv* env, jobject, jint batteryPct, jboolean charging, jboolean wifiConnected, jstring localIp) {
+    auto& os = deskbox::os::GetOsState();
+    os.batteryPct = static_cast<int>(batteryPct);
+    os.batteryCharging = charging;
+    os.wifiConnected = wifiConnected;
+    os.localIp = JStr(env, localIp);
+}
+
+JNIEXPORT void JNICALL
 Java_com_deskbox_app_NativeBridge_nativeReportError(
     JNIEnv* env, jobject, jstring title, jstring detail) {
     deskbox::GetAppState().SetError(JStr(env, title), JStr(env, detail));

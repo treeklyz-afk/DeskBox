@@ -42,6 +42,10 @@ target_compile_options(deskbox PRIVATE
     -Wno-missing-field-initializers
 )
 
+target_link_options(deskbox PRIVATE
+    -Wl,-z,max-page-size=16384
+)
+
 target_link_libraries(deskbox
     GLESv3
     EGL
