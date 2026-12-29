@@ -2,6 +2,8 @@
 #include "vnc_client.h"
 
 #include "imgui.h"
+#include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <jni.h>
 #include <string>
@@ -13,6 +15,11 @@ void EngineResize(int width, int height, float density);
 void EngineRenderFrame();
 void EngineDestroy();
 VncClient& GetVncClient();
+}
+
+static double NowSeconds() {
+    using namespace std::chrono;
+    return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
 
 static std::string JStr(JNIEnv* env, jstring s) {
@@ -119,7 +126,7 @@ Java_com_deskbox_app_NativeBridge_nativeDisconnectVnc(JNIEnv*, jobject) {
 
 JNIEXPORT void JNICALL
 Java_com_deskbox_app_NativeBridge_nativeTouchEvent(
-    JNIEnv*, jobject, jint action, jfloat x, jfloat y, jint, jint) {
+    JNIEnv*, jobject, jint action, jfloat x, jfloat y, jint, jint pointerCount) {
     auto& state = deskbox::GetAppState();
     if (!state.initialized) return;
 
@@ -132,46 +139,88 @@ Java_com_deskbox_app_NativeBridge_nativeTouchEvent(
         io.AddMouseButtonEvent(0, false);
     }
 
-    // Forward real pointer input to Xvnc when desktop is live (skip overlay pill & corner buttons)
-    auto& vnc = deskbox::GetVncClient();
-    if (state.sessionRunning && vnc.IsConnected() && !io.WantCaptureMouse) {
+    // Track smooth crosshair & real Xvnc pointer events
+    if (state.sessionRunning && !io.WantCaptureMouse) {
         const float fw = static_cast<float>(state.width > 0 ? state.width : 1);
         const float fh = static_cast<float>(state.height > 0 ? state.height : 1);
+        const double now = NowSeconds();
+        auto& vnc = deskbox::GetVncClient();
         const int vw = vnc.FrameWidth();
         const int vh = vnc.FrameHeight();
-        if (vw > 0 && vh > 0) {
-            if (state.settings.trackpadMode) {
-                if (action == 0) {
-                    state.lastTouchX = x;
-                    state.lastTouchY = y;
-                    state.mouseDownPrev = false;
-                } else if (action == 2) {
-                    float dx = (x - state.lastTouchX) * state.settings.mouseSensitivity / fw;
-                    float dy = (y - state.lastTouchY) * state.settings.mouseSensitivity / fh;
-                    state.lastTouchX = x;
-                    state.lastTouchY = y;
-                    state.cursorX += dx;
-                    state.cursorY += dy;
-                    if (state.cursorX < 0.0f) state.cursorX = 0.0f;
-                    if (state.cursorX > 1.0f) state.cursorX = 1.0f;
-                    if (state.cursorY < 0.0f) state.cursorY = 0.0f;
-                    if (state.cursorY > 1.0f) state.cursorY = 1.0f;
+
+        if (pointerCount > state.maxPointersInGesture) {
+            state.maxPointersInGesture = pointerCount;
+        }
+
+        if (state.settings.trackpadMode) {
+            if (action == 0) { // ACTION_DOWN
+                state.lastTouchX = x;
+                state.lastTouchY = y;
+                state.touchDownX = x;
+                state.touchDownY = y;
+                state.touchDownTime = now;
+                state.maxPointersInGesture = pointerCount;
+                state.draggingActive = false;
+            } else if (action == 2) { // ACTION_MOVE
+                float rawDx = x - state.lastTouchX;
+                float rawDy = y - state.lastTouchY;
+                state.lastTouchX = x;
+                state.lastTouchY = y;
+
+                // Smooth acceleration curve: ultra-precise for tiny drags, snappy across full screen!
+                float speedMag = std::sqrt(rawDx * rawDx + rawDy * rawDy);
+                float accel = 1.0f + (speedMag / (24.0f * state.uiScale));
+                if (accel > 2.2f) accel = 2.2f;
+
+                float normDx = (rawDx * state.settings.mouseSensitivity * accel) / fw;
+                float normDy = (rawDy * state.settings.mouseSensitivity * accel) / fh;
+                state.cursorX += normDx;
+                state.cursorY += normDy;
+                if (state.cursorX < 0.0f) state.cursorX = 0.0f;
+                if (state.cursorX > 1.0f) state.cursorX = 1.0f;
+                if (state.cursorY < 0.0f) state.cursorY = 0.0f;
+                if (state.cursorY > 1.0f) state.cursorY = 1.0f;
+
+                // Rate-limit RFB SendPointer (~80Hz) for zero stutter!
+                if (vnc.IsConnected() && vw > 0 && vh > 0 && (now - state.lastPointerSendTime) >= 0.012) {
                     vnc.SendPointer(static_cast<int>(state.cursorX * vw),
-                                    static_cast<int>(state.cursorY * vh), 0);
-                } else if (action == 1) {
-                    // Quick tap sends left-click
+                                    static_cast<int>(state.cursorY * vh),
+                                    state.draggingActive ? 1 : 0);
+                    state.lastPointerSendTime = now;
+                }
+            } else if (action == 1 || action == 3) { // ACTION_UP / CANCEL
+                float moved = std::sqrt((x - state.touchDownX) * (x - state.touchDownX) +
+                                        (y - state.touchDownY) * (y - state.touchDownY));
+                double held = now - state.touchDownTime;
+                if (vnc.IsConnected() && vw > 0 && vh > 0 && action == 1) {
                     int px = static_cast<int>(state.cursorX * vw);
                     int py = static_cast<int>(state.cursorY * vh);
-                    vnc.SendPointer(px, py, 1);
-                    vnc.SendPointer(px, py, 0);
+                    if (state.maxPointersInGesture >= 2 && held < 0.45) {
+                        // Two-finger tap -> Right Click!
+                        vnc.SendPointer(px, py, 4);
+                        vnc.SendPointer(px, py, 0);
+                    } else if (moved < 16.0f * state.uiScale && held < 0.28) {
+                        // Quick crisp tap -> Left Click!
+                        vnc.SendPointer(px, py, 1);
+                        vnc.SendPointer(px, py, 0);
+                    }
                 }
-            } else {
-                // Direct touch mapping
-                state.cursorX = (x / fw);
-                state.cursorY = (y / fh);
+                state.draggingActive = false;
+                state.maxPointersInGesture = 0;
+            }
+        } else {
+            // Direct touch mode
+            state.cursorX = x / fw;
+            state.cursorY = y / fh;
+            if (state.cursorX < 0.0f) state.cursorX = 0.0f;
+            if (state.cursorX > 1.0f) state.cursorX = 1.0f;
+            if (state.cursorY < 0.0f) state.cursorY = 0.0f;
+            if (state.cursorY > 1.0f) state.cursorY = 1.0f;
+            if (vnc.IsConnected() && vw > 0 && vh > 0) {
                 int px = static_cast<int>(state.cursorX * vw);
                 int py = static_cast<int>(state.cursorY * vh);
                 uint8_t mask = (action == 0 || action == 2) ? 1 : 0;
+                state.draggingActive = (mask == 1);
                 vnc.SendPointer(px, py, mask);
             }
         }
@@ -189,7 +238,6 @@ Java_com_deskbox_app_NativeBridge_nativeKeyEvent(JNIEnv*, jobject, jint keyCode,
     auto& state = deskbox::GetAppState();
     if (!state.initialized) return;
     ImGuiIO& io = ImGui::GetIO();
-    // Android KeyEvent codes: DEL=67, ENTER=66, SPACE=62
     if (keyCode == 67) io.AddKeyEvent(ImGuiKey_Backspace, isDown);
     else if (keyCode == 66) io.AddKeyEvent(ImGuiKey_Enter, isDown);
     else if (keyCode == 62) io.AddKeyEvent(ImGuiKey_Space, isDown);
@@ -300,11 +348,18 @@ Java_com_deskbox_app_NativeBridge_nativeUpdatePackagesJson(JNIEnv* env, jobject,
     std::lock_guard<std::recursive_mutex> lock(state.mtx);
     state.packages = std::move(parsed);
 
-    // Auto-skip splash once a desktop pack is installed so user lands cleanly on Dashboard
+    // Auto-transition from Setup Gate straight to ZX Desktop Home UI once resources are installed!
+    bool hasDesktop = false;
+    bool anyBusy = false;
     for (const auto& p : state.packages) {
-        if (p.category == "desktop" && p.status == 4) {
-            state.showBootSplash = false;
-            break;
+        if (p.category == "desktop" && p.status == 4) hasDesktop = true;
+        if (p.status == 1 || p.status == 3) anyBusy = true;
+    }
+    if (hasDesktop && !anyBusy) {
+        state.showBootSplash = false;
+        if (!state.setupAutoCompleted) {
+            state.setupAutoCompleted = true;
+            state.activeTab = deskbox::Tab::Home;
         }
     }
 }
@@ -340,8 +395,13 @@ Java_com_deskbox_app_NativeBridge_nativeSetSessionState(
     JNIEnv* env, jobject, jboolean running, jstring sessionName) {
     auto& state = deskbox::GetAppState();
     std::lock_guard<std::recursive_mutex> lock(state.mtx);
+    bool wasRunning = state.sessionRunning;
     state.sessionRunning = running;
     state.sessionName = JStr(env, sessionName);
+    if (running && !wasRunning) {
+        state.desktopToastTimer = 4.0f; // Trigger "Desktop Mode Activated!" toast
+        state.desktopDockVisible = true;
+    }
 }
 
 JNIEXPORT jstring JNICALL

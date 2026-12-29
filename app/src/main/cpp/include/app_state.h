@@ -8,10 +8,10 @@
 namespace deskbox {
 
 enum class Tab {
-    Desktops = 0,
-    Packages = 1,
-    ExeApps  = 2,
-    Controls = 3
+    Home    = 0,
+    Desktop = 1,
+    Tools   = 2,
+    More    = 3
 };
 
 struct PackageInfo {
@@ -62,15 +62,17 @@ struct CoreStatus {
 struct AppSettings {
     int gpuModeIdx = 0;       // 0=Auto, 1=Turnip+Zink, 2=VirGL, 3=Software
     int resolutionIdx = 0;    // 0=1280x720, 1=1600x900, 2=1920x1080, 3=960x540
+    int themeIdx = 0;         // 0=ZX Purple, 1=Cyber Cyan, 2=Emerald Matrix, 3=Royal Blue
+    int crosshairStyle = 0;   // 0=Precision Crosshair, 1=PC Arrow, 2=Hybrid Dot
     bool audioEnabled = true;
     bool box64Dynarec = true;
-    bool trackpadMode = true; // true=Trackpad, false=Direct Touch
+    bool trackpadMode = true; // true=Smooth Trackpad, false=Direct Touch
     bool showTouchButtons = true;
-    float mouseSensitivity = 1.4f;
+    float mouseSensitivity = 1.45f;
 };
 
 struct AppState {
-    // Recursive mutex prevents self-deadlock when UI render functions call PushAction()!
+    // Recursive mutex prevents self-deadlock when UI render functions call PushAction()
     std::recursive_mutex mtx;
 
     // Display & lifecycle
@@ -83,10 +85,19 @@ struct AppState {
     float density = 2.75f;
     float uiScale = 1.0f;
     bool initialized = false;
+
+    // Stage gate: Setup screen stays shown until desktop resources are installed (or user skips)
     bool showBootSplash = true;
+    bool setupAutoCompleted = false;
+    bool userDismissedSetup = false;
     int selectedBootPack = 0; // 0=debian12-lxqt, 1=ubuntu24-xfce
 
-    Tab activeTab = Tab::Desktops;
+    Tab activeTab = Tab::Home;
+
+    // Sub-views & modals inside Home / More
+    int moreSubTab = 0; // 0=Settings, 1=Terminal/Logs, 2=.EXE Apps
+    bool showThemeModal = false;
+    bool showAboutModal = false;
 
     // In-app error overlay (clean crash/error fallback)
     bool showErrorOverlay = false;
@@ -98,15 +109,25 @@ struct AppState {
     bool storageGranted = false;
     std::string sessionName;
     float fps = 60.0f;
-    float cursorX = 0.5f;
+
+    // Smooth crosshair / cursor state
+    float cursorX = 0.5f;        // target normalized [0..1]
     float cursorY = 0.5f;
-    bool showQuickMenu = false;
-    bool mouseDownPrev = false;
+    float renderCursorX = 0.5f;  // interpolated smooth visual position
+    float renderCursorY = 0.5f;
     float lastTouchX = 0.0f;
     float lastTouchY = 0.0f;
+    float touchDownX = 0.0f;
+    float touchDownY = 0.0f;
+    double touchDownTime = 0.0;
+    bool draggingActive = false;
+    int maxPointersInGesture = 0;
+    double lastPointerSendTime = 0.0;
 
-    // Sub-views
-    int controlsSubTab = 0; // 0=Controls & Settings, 1=Live Logs
+    // Live desktop overlays
+    float desktopToastTimer = 0.0f; // > 0 shows "Desktop Mode Activated!" pill
+    bool desktopDockVisible = true;
+    bool desktopFullscreen = false;
 
     // Data synced from Kotlin
     TelemetryInfo telemetry;
@@ -155,5 +176,7 @@ AppState& GetAppState();
 
 const char* GetGpuModeLabel(int idx);
 const char* GetResolutionLabel(int idx);
+const char* GetThemeLabel(int idx);
+const char* GetCrosshairLabel(int idx);
 
 } // namespace deskbox

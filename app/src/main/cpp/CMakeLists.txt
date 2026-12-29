@@ -10,6 +10,7 @@ add_library(deskbox SHARED
     src/jni_bridge.cpp
     src/theme.cpp
     src/ui_boot.cpp
+    src/ui_home.cpp
     src/ui_desktops.cpp
     src/ui_packages.cpp
     src/ui_exe_manager.cpp

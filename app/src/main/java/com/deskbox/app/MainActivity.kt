@@ -79,10 +79,15 @@ class MainActivity : AppCompatActivity() {
             onSessionChanged = { running, name ->
                 glView.pendingSession.set(running to name)
                 runOnUiThread {
-                    requestedOrientation = if (running) {
-                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    val controller = WindowCompat.getInsetsController(window, glView)
+                    if (running) {
+                        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        controller.systemBarsBehavior =
+                            androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        controller.hide(WindowInsetsCompat.Type.systemBars())
                     } else {
-                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        controller.show(WindowInsetsCompat.Type.systemBars())
                     }
                 }
             },

@@ -4,53 +4,134 @@
 
 namespace deskbox::theme {
 
-void ApplyDeskBoxTheme(float scale) {
-    ImGuiStyle& style = ImGui::GetStyle();
-    style = ImGuiStyle(); // reset cleanly
+static const Palette kPresets[4] = {
+    // 0: ZX Purple (default matching reference screenshot)
+    {
+        ImVec4(0.031f, 0.031f, 0.078f, 1.00f), // #080814
+        ImVec4(0.075f, 0.078f, 0.149f, 1.00f), // #131426
+        ImVec4(0.106f, 0.110f, 0.204f, 1.00f), // #1B1C34
+        ImVec4(0.043f, 0.043f, 0.102f, 0.99f), // #0B0B1A
+        ImVec4(0.220f, 0.210f, 0.380f, 0.75f),
+        ImVec4(0.659f, 0.333f, 0.969f, 1.00f), // #A855F7
+        ImVec4(0.420f, 0.280f, 0.960f, 1.00f), // #6B47F5
+        ImVec4(0.380f, 0.180f, 0.720f, 1.00f),
+        ImVec4(0.133f, 0.773f, 0.369f, 1.00f), // #22C55E
+        ImVec4(0.961f, 0.620f, 0.043f, 1.00f), // #F59E0B
+        ImVec4(0.937f, 0.267f, 0.267f, 1.00f), // #EF4444
+        ImVec4(0.965f, 0.973f, 0.992f, 1.00f),
+        ImVec4(0.580f, 0.616f, 0.745f, 1.00f)
+    },
+    // 1: Cyber Cyan
+    {
+        ImVec4(0.039f, 0.059f, 0.094f, 1.00f),
+        ImVec4(0.075f, 0.110f, 0.161f, 1.00f),
+        ImVec4(0.106f, 0.149f, 0.216f, 1.00f),
+        ImVec4(0.035f, 0.051f, 0.082f, 0.99f),
+        ImVec4(0.160f, 0.260f, 0.350f, 0.80f),
+        ImVec4(0.133f, 0.827f, 0.933f, 1.00f),
+        ImVec4(0.110f, 0.560f, 0.950f, 1.00f),
+        ImVec4(0.060f, 0.450f, 0.600f, 1.00f),
+        ImVec4(0.063f, 0.725f, 0.506f, 1.00f),
+        ImVec4(0.961f, 0.620f, 0.043f, 1.00f),
+        ImVec4(0.937f, 0.267f, 0.267f, 1.00f),
+        ImVec4(0.945f, 0.965f, 0.985f, 1.00f),
+        ImVec4(0.560f, 0.640f, 0.740f, 1.00f)
+    },
+    // 2: Emerald Matrix
+    {
+        ImVec4(0.027f, 0.063f, 0.051f, 1.00f),
+        ImVec4(0.059f, 0.114f, 0.094f, 1.00f),
+        ImVec4(0.090f, 0.161f, 0.133f, 1.00f),
+        ImVec4(0.024f, 0.055f, 0.043f, 0.99f),
+        ImVec4(0.140f, 0.310f, 0.240f, 0.80f),
+        ImVec4(0.133f, 0.820f, 0.530f, 1.00f),
+        ImVec4(0.050f, 0.650f, 0.580f, 1.00f),
+        ImVec4(0.040f, 0.450f, 0.300f, 1.00f),
+        ImVec4(0.133f, 0.820f, 0.530f, 1.00f),
+        ImVec4(0.961f, 0.620f, 0.043f, 1.00f),
+        ImVec4(0.937f, 0.267f, 0.267f, 1.00f),
+        ImVec4(0.935f, 0.985f, 0.965f, 1.00f),
+        ImVec4(0.520f, 0.680f, 0.610f, 1.00f)
+    },
+    // 3: Royal Blue
+    {
+        ImVec4(0.031f, 0.047f, 0.098f, 1.00f),
+        ImVec4(0.071f, 0.098f, 0.180f, 1.00f),
+        ImVec4(0.102f, 0.137f, 0.245f, 1.00f),
+        ImVec4(0.035f, 0.051f, 0.110f, 0.99f),
+        ImVec4(0.180f, 0.250f, 0.420f, 0.80f),
+        ImVec4(0.231f, 0.510f, 0.965f, 1.00f),
+        ImVec4(0.388f, 0.400f, 0.945f, 1.00f),
+        ImVec4(0.133f, 0.320f, 0.720f, 1.00f),
+        ImVec4(0.133f, 0.773f, 0.369f, 1.00f),
+        ImVec4(0.961f, 0.620f, 0.043f, 1.00f),
+        ImVec4(0.937f, 0.267f, 0.267f, 1.00f),
+        ImVec4(0.955f, 0.970f, 0.995f, 1.00f),
+        ImVec4(0.560f, 0.630f, 0.770f, 1.00f)
+    }
+};
 
-    style.WindowRounding    = 12.0f * scale;
-    style.ChildRounding     = 12.0f * scale;
-    style.FrameRounding     = 9.0f * scale;
-    style.PopupRounding     = 10.0f * scale;
+static int g_activePreset = 0;
+
+const Palette& Current() {
+    return kPresets[g_activePreset];
+}
+
+void SetThemePreset(int idx) {
+    if (idx < 0 || idx > 3) idx = 0;
+    g_activePreset = idx;
+}
+
+void ApplyDeskBoxTheme(float scale, int themeIdx) {
+    SetThemePreset(themeIdx);
+    const Palette& p = Current();
+
+    ImGuiStyle& style = ImGui::GetStyle();
+    style = ImGuiStyle();
+
+    style.WindowRounding    = 14.0f * scale;
+    style.ChildRounding     = 14.0f * scale;
+    style.FrameRounding     = 10.0f * scale;
+    style.PopupRounding     = 12.0f * scale;
     style.GrabRounding      = 8.0f * scale;
     style.TabRounding       = 8.0f * scale;
     style.ScrollbarRounding = 8.0f * scale;
 
     style.WindowBorderSize  = 0.0f;
-    style.ChildBorderSize   = 1.2f;
+    style.ChildBorderSize   = 1.1f;
     style.FrameBorderSize   = 0.0f;
 
     style.WindowPadding     = ImVec2(14.0f * scale, 12.0f * scale);
     style.FramePadding      = ImVec2(14.0f * scale, 10.0f * scale);
     style.ItemSpacing       = ImVec2(10.0f * scale, 10.0f * scale);
     style.ItemInnerSpacing  = ImVec2(8.0f * scale, 6.0f * scale);
-    style.ScrollbarSize     = 10.0f * scale;
-    style.GrabMinSize       = 20.0f * scale;
+    style.ScrollbarSize     = 8.0f * scale;
+    style.GrabMinSize       = 18.0f * scale;
 
     ImVec4* c = style.Colors;
-    c[ImGuiCol_WindowBg]             = BgDark;
-    c[ImGuiCol_ChildBg]              = BgCard;
-    c[ImGuiCol_PopupBg]              = BgCardAlt;
-    c[ImGuiCol_Border]               = BorderDim;
-    c[ImGuiCol_Text]                 = TextPrimary;
-    c[ImGuiCol_TextDisabled]         = TextMuted;
-    c[ImGuiCol_FrameBg]              = BgCardAlt;
-    c[ImGuiCol_FrameBgHovered]       = ImVec4(0.16f, 0.22f, 0.30f, 1.0f);
-    c[ImGuiCol_FrameBgActive]        = ImVec4(0.20f, 0.28f, 0.38f, 1.0f);
-    c[ImGuiCol_Button]               = BgCardAlt;
-    c[ImGuiCol_ButtonHovered]        = ImVec4(0.18f, 0.25f, 0.34f, 1.0f);
-    c[ImGuiCol_ButtonActive]         = CyanDark;
-    c[ImGuiCol_Header]               = BgCardAlt;
-    c[ImGuiCol_HeaderHovered]        = ImVec4(0.16f, 0.22f, 0.30f, 1.0f);
-    c[ImGuiCol_HeaderActive]         = CyanDark;
-    c[ImGuiCol_CheckMark]            = Cyan;
-    c[ImGuiCol_SliderGrab]           = Cyan;
-    c[ImGuiCol_SliderGrabActive]     = TextPrimary;
-    c[ImGuiCol_PlotHistogram]        = Cyan;
-    c[ImGuiCol_Separator]            = BorderDim;
-    c[ImGuiCol_ScrollbarBg]          = ImVec4(0.05f, 0.07f, 0.10f, 0.5f);
-    c[ImGuiCol_ScrollbarGrab]        = ImVec4(0.24f, 0.32f, 0.42f, 0.8f);
-    c[ImGuiCol_ScrollbarGrabHovered] = CyanDark;
+    c[ImGuiCol_WindowBg]             = p.bgDark;
+    c[ImGuiCol_ChildBg]              = p.bgCard;
+    c[ImGuiCol_PopupBg]              = p.bgCardAlt;
+    c[ImGuiCol_Border]               = p.borderDim;
+    c[ImGuiCol_Text]                 = p.textPrimary;
+    c[ImGuiCol_TextDisabled]         = p.textMuted;
+    c[ImGuiCol_FrameBg]              = p.bgCardAlt;
+    c[ImGuiCol_FrameBgHovered]       = ImVec4(p.bgCardAlt.x + 0.04f, p.bgCardAlt.y + 0.04f, p.bgCardAlt.z + 0.06f, 1.0f);
+    c[ImGuiCol_FrameBgActive]        = p.accentDark;
+    c[ImGuiCol_Button]               = p.bgCardAlt;
+    c[ImGuiCol_ButtonHovered]        = ImVec4(p.bgCardAlt.x + 0.05f, p.bgCardAlt.y + 0.05f, p.bgCardAlt.z + 0.08f, 1.0f);
+    c[ImGuiCol_ButtonActive]         = p.accentDark;
+    c[ImGuiCol_Header]               = p.bgCardAlt;
+    c[ImGuiCol_HeaderHovered]        = p.accentDark;
+    c[ImGuiCol_HeaderActive]         = p.accent;
+    c[ImGuiCol_CheckMark]            = p.accent;
+    c[ImGuiCol_SliderGrab]           = p.accent;
+    c[ImGuiCol_SliderGrabActive]     = p.textPrimary;
+    c[ImGuiCol_PlotHistogram]        = p.accent;
+    c[ImGuiCol_Separator]            = p.borderDim;
+    c[ImGuiCol_ScrollbarBg]          = ImVec4(0.03f, 0.03f, 0.07f, 0.4f);
+    c[ImGuiCol_ScrollbarGrab]        = p.borderDim;
+    c[ImGuiCol_ScrollbarGrabHovered] = p.accent;
 }
 
 void DrawBadge(const char* text, const ImVec4& color, float scale) {
@@ -71,10 +152,11 @@ void DrawBadge(const char* text, const ImVec4& color, float scale) {
 }
 
 bool BeginCard(const char* id, float height, bool highlighted, float scale) {
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, BgCard);
-    ImGui::PushStyleColor(ImGuiCol_Border, highlighted ? Cyan : BorderDim);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, highlighted ? 1.8f : 1.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 12.0f * scale);
+    const Palette& p = Current();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, p.bgCard);
+    ImGui::PushStyleColor(ImGuiCol_Border, highlighted ? p.accent : p.borderDim);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, highlighted ? 1.6f : 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 14.0f * scale);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * scale, 12.0f * scale));
     return ImGui::BeginChild(id, ImVec2(0.0f, height), true, ImGuiWindowFlags_NoScrollbar);
 }
@@ -85,37 +167,264 @@ void EndCard() {
     ImGui::PopStyleColor(2);
 }
 
-void DrawCubeLogo(ImDrawList* dl, ImVec2 center, float r) {
-    const float dx = r * 0.866f;
-    const float dy = r * 0.50f;
-    ImVec2 top(center.x, center.y - r);
-    ImVec2 rightTop(center.x + dx, center.y - dy);
-    ImVec2 rightBot(center.x + dx, center.y + dy);
-    ImVec2 bot(center.x, center.y + r);
-    ImVec2 leftBot(center.x - dx, center.y + dy);
-    ImVec2 leftTop(center.x - dx, center.y - dy);
+void DrawMonitorLogo(ImDrawList* dl, ImVec2 center, float size) {
+    const Palette& p = Current();
+    float half = size * 0.5f;
+    ImVec2 bMin(center.x - half, center.y - half);
+    ImVec2 bMax(center.x + half, center.y + half);
 
-    ImU32 fill = ImGui::GetColorU32(ImVec4(0.08f, 0.14f, 0.20f, 1.0f));
-    ImU32 cyan = ImGui::GetColorU32(Cyan);
-    ImU32 green = ImGui::GetColorU32(Emerald);
+    // Outer ambient glow + rounded squircle badge
+    dl->AddRectFilled(ImVec2(bMin.x - 4, bMin.y - 4), ImVec2(bMax.x + 4, bMax.y + 4),
+                      ImGui::GetColorU32(ImVec4(p.accent.x, p.accent.y, p.accent.z, 0.24f)), size * 0.30f);
+    dl->AddRectFilledMultiColor(
+        bMin, bMax,
+        ImGui::GetColorU32(p.accent),
+        ImGui::GetColorU32(p.accentAlt),
+        ImGui::GetColorU32(p.accentAlt),
+        ImGui::GetColorU32(p.accentDark)
+    );
+    // Monitor frame inside
+    float mw = size * 0.62f, mh = size * 0.44f;
+    ImVec2 mMin(center.x - mw * 0.5f, center.y - mh * 0.56f);
+    ImVec2 mMax(center.x + mw * 0.5f, center.y + mh * 0.44f);
+    dl->AddRectFilled(mMin, mMax, IM_COL32(14, 18, 38, 240), size * 0.08f);
+    dl->AddRect(mMin, mMax, IM_COL32(230, 224, 255, 220), size * 0.08f, 0, size * 0.055f);
+    // Stand
+    dl->AddRectFilled(ImVec2(center.x - size * 0.08f, mMax.y),
+                      ImVec2(center.x + size * 0.08f, mMax.y + size * 0.11f),
+                      IM_COL32(220, 215, 255, 230));
+    dl->AddLine(ImVec2(center.x - size * 0.18f, mMax.y + size * 0.12f),
+                ImVec2(center.x + size * 0.18f, mMax.y + size * 0.12f),
+                IM_COL32(230, 224, 255, 230), size * 0.05f);
+    // Small prompt >_ inside monitor
+    ImVec2 p1(mMin.x + mw * 0.22f, mMin.y + mh * 0.30f);
+    ImVec2 p2(mMin.x + mw * 0.40f, mMin.y + mh * 0.50f);
+    ImVec2 p3(mMin.x + mw * 0.22f, mMin.y + mh * 0.70f);
+    dl->AddLine(p1, p2, IM_COL32(56, 189, 248, 255), size * 0.05f);
+    dl->AddLine(p2, p3, IM_COL32(56, 189, 248, 255), size * 0.05f);
+    dl->AddLine(ImVec2(mMin.x + mw * 0.46f, mMin.y + mh * 0.70f),
+                ImVec2(mMin.x + mw * 0.68f, mMin.y + mh * 0.70f),
+                IM_COL32(192, 132, 252, 255), size * 0.05f);
+}
 
-    ImVec2 hex[6] = { top, rightTop, rightBot, bot, leftBot, leftTop };
-    dl->AddConvexPolyFilled(hex, 6, fill);
-    dl->AddPolyline(hex, 6, cyan, ImDrawFlags_Closed, r * 0.085f);
+void DrawHeroMonitorPreview(ImDrawList* dl, ImVec2 minPos, ImVec2 maxPos, float scale) {
+    const Palette& p = Current();
+    float w = maxPos.x - minPos.x;
+    float h = maxPos.y - minPos.y;
+    // Ambient bloom behind monitor
+    ImVec2 glowC(minPos.x + w * 0.5f, minPos.y + h * 0.45f);
+    dl->AddCircleFilled(glowC, w * 0.46f, ImGui::GetColorU32(ImVec4(p.accent.x, p.accent.y, p.accent.z, 0.22f)), 32);
 
-    dl->AddLine(center, top, ImGui::GetColorU32(ImVec4(0.13f, 0.83f, 0.93f, 0.0f)), 1.0f);
-    dl->AddLine(center, leftTop, cyan, r * 0.075f);
-    dl->AddLine(center, rightTop, cyan, r * 0.075f);
-    dl->AddLine(center, bot, cyan, r * 0.075f);
+    // Slight perspective monitor screen
+    ImVec2 sMin(minPos.x + w * 0.06f, minPos.y + h * 0.12f);
+    ImVec2 sMax(minPos.x + w * 0.94f, minPos.y + h * 0.76f);
+    dl->AddRectFilled(sMin, sMax, IM_COL32(8, 12, 28, 255), 8.0f * scale);
+    // Blue/violet abstract bloom wallpaper inside monitor
+    dl->AddRectFilledMultiColor(
+        ImVec2(sMin.x + 3.0f * scale, sMin.y + 3.0f * scale),
+        ImVec2(sMax.x - 3.0f * scale, sMax.y - 3.0f * scale),
+        IM_COL32(12, 34, 88, 255),
+        IM_COL32(28, 108, 224, 255),
+        IM_COL32(94, 42, 198, 255),
+        IM_COL32(10, 22, 62, 255)
+    );
+    // Swirling petal highlights
+    ImVec2 c((sMin.x + sMax.x) * 0.5f, (sMin.y + sMax.y) * 0.52f);
+    float r = (sMax.y - sMin.y) * 0.36f;
+    dl->AddCircleFilled(ImVec2(c.x - r * 0.35f, c.y + r * 0.05f), r * 0.75f, IM_COL32(56, 189, 248, 165), 24);
+    dl->AddCircleFilled(ImVec2(c.x + r * 0.28f, c.y - r * 0.12f), r * 0.65f, IM_COL32(129, 140, 248, 185), 24);
+    dl->AddCircleFilled(ImVec2(c.x, c.y + r * 0.22f), r * 0.55f, IM_COL32(192, 132, 252, 150), 24);
+    // Tiny taskbar inside preview monitor
+    dl->AddRectFilled(ImVec2(sMin.x + 3.0f * scale, sMax.y - 10.0f * scale),
+                      ImVec2(sMax.x - 3.0f * scale, sMax.y - 3.0f * scale),
+                      IM_COL32(10, 14, 28, 210));
+    dl->AddRect(sMin, sMax, ImGui::GetColorU32(ImVec4(0.60f, 0.55f, 0.95f, 0.85f)), 8.0f * scale, 0, 2.0f * scale);
 
-    // Terminal ">_" prompt on left face
-    ImVec2 p1(center.x - dx * 0.62f, center.y - dy * 0.15f);
-    ImVec2 p2(center.x - dx * 0.34f, center.y + dy * 0.15f);
-    ImVec2 p3(center.x - dx * 0.62f, center.y + dy * 0.45f);
-    dl->AddLine(p1, p2, green, r * 0.08f);
-    dl->AddLine(p2, p3, green, r * 0.08f);
-    dl->AddLine(ImVec2(center.x - dx * 0.28f, center.y + dy * 0.52f),
-                ImVec2(center.x - dx * 0.10f, center.y + dy * 0.62f), green, r * 0.08f);
+    // Stand neck + base
+    float cx = (sMin.x + sMax.x) * 0.5f;
+    dl->AddRectFilled(ImVec2(cx - 8.0f * scale, sMax.y),
+                      ImVec2(cx + 8.0f * scale, sMax.y + 16.0f * scale),
+                      IM_COL32(42, 46, 78, 255));
+    dl->AddRectFilled(ImVec2(cx - 28.0f * scale, sMax.y + 14.0f * scale),
+                      ImVec2(cx + 28.0f * scale, sMax.y + 20.0f * scale),
+                      ImGui::GetColorU32(p.accent), 3.0f * scale);
+}
+
+bool DrawGradientPillButton(const char* id, const char* label, ImVec2 size, float scale) {
+    const Palette& p = Current();
+    ImVec2 pos = ImGui::GetCursorScreenPos();
+    bool pressed = ImGui::InvisibleButton(id, size);
+    bool hovered = ImGui::IsItemHovered();
+    bool active = ImGui::IsItemActive();
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 maxPos(pos.x + size.x, pos.y + size.y);
+    float rad = size.y * 0.5f;
+
+    // Soft glowing aura
+    dl->AddRectFilled(ImVec2(pos.x - 3.0f * scale, pos.y - 2.0f * scale),
+                      ImVec2(maxPos.x + 3.0f * scale, maxPos.y + 4.0f * scale),
+                      ImGui::GetColorU32(ImVec4(p.accent.x, p.accent.y, p.accent.z, hovered ? 0.42f : 0.28f)),
+                      rad + 3.0f * scale);
+
+    ImU32 cLeft = ImGui::GetColorU32(active ? p.accentDark : p.accent);
+    ImU32 cRight = ImGui::GetColorU32(active ? p.accentDark : p.accentAlt);
+    // Pill background approximated cleanly with clipped gradient + rounded caps
+    dl->AddRectFilled(pos, maxPos, cLeft, rad);
+    ImVec2 midMax(maxPos.x, maxPos.y);
+    dl->AddRectFilled(ImVec2(pos.x + size.x * 0.35f, pos.y), midMax, cRight, rad);
+    dl->AddRect(pos, maxPos, IM_COL32(255, 255, 255, 70), rad, 0, 1.2f);
+
+    // Center label + left play triangle + right chevron
+    ImVec2 ts = ImGui::CalcTextSize(label);
+    ImVec2 tPos(pos.x + (size.x - ts.x) * 0.5f + 4.0f * scale, pos.y + (size.y - ts.y) * 0.5f);
+
+    // Play triangle
+    float triX = tPos.x - 16.0f * scale;
+    float cy = pos.y + size.y * 0.5f;
+    dl->AddTriangleFilled(
+        ImVec2(triX - 5.0f * scale, cy - 6.0f * scale),
+        ImVec2(triX - 5.0f * scale, cy + 6.0f * scale),
+        ImVec2(triX + 5.0f * scale, cy),
+        IM_COL32(255, 255, 255, 245)
+    );
+
+    dl->AddText(tPos, IM_COL32(255, 255, 255, 255), label);
+
+    // Right chevron '>'
+    float cx = maxPos.x - 22.0f * scale;
+    dl->AddLine(ImVec2(cx - 3.5f * scale, cy - 5.0f * scale), ImVec2(cx + 2.5f * scale, cy), IM_COL32(255, 255, 255, 220), 2.0f * scale);
+    dl->AddLine(ImVec2(cx + 2.5f * scale, cy), ImVec2(cx - 3.5f * scale, cy + 5.0f * scale), IM_COL32(255, 255, 255, 220), 2.0f * scale);
+
+    return pressed;
+}
+
+void DrawFolderIcon(ImDrawList* dl, ImVec2 c, float r) {
+    ImU32 main = IM_COL32(56, 189, 248, 255);
+    ImU32 tab = IM_COL32(14, 165, 233, 255);
+    dl->AddRectFilled(ImVec2(c.x - r, c.y - r * 0.72f), ImVec2(c.x - r * 0.1f, c.y - r * 0.25f), tab, r * 0.2f);
+    dl->AddRectFilled(ImVec2(c.x - r, c.y - r * 0.45f), ImVec2(c.x + r, c.y + r * 0.72f), main, r * 0.22f);
+}
+
+void DrawTerminalIcon(ImDrawList* dl, ImVec2 c, float r) {
+    dl->AddRectFilled(ImVec2(c.x - r, c.y - r * 0.78f), ImVec2(c.x + r, c.y + r * 0.78f), IM_COL32(30, 36, 56, 255), r * 0.24f);
+    dl->AddRect(ImVec2(c.x - r, c.y - r * 0.78f), ImVec2(c.x + r, c.y + r * 0.78f), IM_COL32(180, 195, 225, 220), r * 0.24f, 0, r * 0.13f);
+    dl->AddLine(ImVec2(c.x - r * 0.52f, c.y - r * 0.30f), ImVec2(c.x - r * 0.12f, c.y), IM_COL32(255, 255, 255, 245), r * 0.16f);
+    dl->AddLine(ImVec2(c.x - r * 0.12f, c.y), ImVec2(c.x - r * 0.52f, c.y + r * 0.30f), IM_COL32(255, 255, 255, 245), r * 0.16f);
+    dl->AddLine(ImVec2(c.x + r * 0.05f, c.y + r * 0.30f), ImVec2(c.x + r * 0.52f, c.y + r * 0.30f), IM_COL32(255, 255, 255, 245), r * 0.16f);
+}
+
+void DrawAppsGridIcon(ImDrawList* dl, ImVec2 c, float r) {
+    float g = r * 0.16f;
+    float s = r * 0.68f;
+    dl->AddRectFilled(ImVec2(c.x - s - g, c.y - s - g), ImVec2(c.x - g, c.y - g), IM_COL32(251, 146, 60, 255), r * 0.18f);
+    dl->AddRectFilled(ImVec2(c.x + g, c.y - s - g), ImVec2(c.x + s + g, c.y - g), IM_COL32(192, 132, 252, 255), r * 0.18f);
+    dl->AddRectFilled(ImVec2(c.x - s - g, c.y + g), ImVec2(c.x - g, c.y + s + g), IM_COL32(52, 211, 153, 255), r * 0.18f);
+    dl->AddRectFilled(ImVec2(c.x + g, c.y + g), ImVec2(c.x + s + g, c.y + s + g), IM_COL32(56, 189, 248, 255), r * 0.18f);
+}
+
+void DrawGearIcon(ImDrawList* dl, ImVec2 c, float r, ImU32 color) {
+    for (int i = 0; i < 8; ++i) {
+        float a = i * (3.14159265f * 0.25f);
+        ImVec2 p1(c.x + std::cos(a) * r * 0.60f, c.y + std::sin(a) * r * 0.60f);
+        ImVec2 p2(c.x + std::cos(a) * r * 0.98f, c.y + std::sin(a) * r * 0.98f);
+        dl->AddLine(p1, p2, color, r * 0.34f);
+    }
+    dl->AddCircleFilled(c, r * 0.68f, color, 20);
+    dl->AddCircleFilled(c, r * 0.28f, ImGui::GetColorU32(Current().bgCard), 16);
+}
+
+void DrawPaletteIcon(ImDrawList* dl, ImVec2 c, float r) {
+    dl->AddCircleFilled(c, r * 0.92f, IM_COL32(192, 132, 252, 255), 24);
+    dl->AddCircleFilled(ImVec2(c.x - r * 0.35f, c.y - r * 0.22f), r * 0.17f, IM_COL32(251, 191, 36, 255), 12);
+    dl->AddCircleFilled(ImVec2(c.x + r * 0.25f, c.y - r * 0.32f), r * 0.17f, IM_COL32(56, 189, 248, 255), 12);
+    dl->AddCircleFilled(ImVec2(c.x + r * 0.36f, c.y + r * 0.18f), r * 0.17f, IM_COL32(52, 211, 153, 255), 12);
+    dl->AddCircleFilled(ImVec2(c.x - r * 0.18f, c.y + r * 0.36f), r * 0.22f, ImGui::GetColorU32(Current().bgCard), 12);
+}
+
+void DrawInfoIcon(ImDrawList* dl, ImVec2 c, float r) {
+    dl->AddCircleFilled(c, r * 0.92f, IM_COL32(56, 189, 248, 255), 24);
+    dl->AddCircleFilled(ImVec2(c.x, c.y - r * 0.38f), r * 0.13f, IM_COL32(255, 255, 255, 255), 10);
+    dl->AddLine(ImVec2(c.x, c.y - r * 0.08f), ImVec2(c.x, c.y + r * 0.45f), IM_COL32(255, 255, 255, 255), r * 0.22f);
+}
+
+void DrawBoltIcon(ImDrawList* dl, ImVec2 c, float r) {
+    ImVec2 pts[6] = {
+        ImVec2(c.x + r * 0.15f, c.y - r * 0.95f),
+        ImVec2(c.x - r * 0.65f, c.y + r * 0.08f),
+        ImVec2(c.x - r * 0.02f, c.y + r * 0.08f),
+        ImVec2(c.x - r * 0.18f, c.y + r * 0.95f),
+        ImVec2(c.x + r * 0.68f, c.y - r * 0.12f),
+        ImVec2(c.x + r * 0.05f, c.y - r * 0.12f)
+    };
+    dl->AddConcavePolyFilled(pts, 6, ImGui::GetColorU32(Current().emerald));
+}
+
+void DrawNavIcon(ImDrawList* dl, int tabIdx, ImVec2 c, float r, ImU32 color) {
+    if (tabIdx == 0) { // Home
+        ImVec2 roof[3] = { ImVec2(c.x, c.y - r), ImVec2(c.x - r, c.y - r * 0.05f), ImVec2(c.x + r, c.y - r * 0.05f) };
+        dl->AddTriangleFilled(roof[0], roof[1], roof[2], color);
+        dl->AddRectFilled(ImVec2(c.x - r * 0.65f, c.y - r * 0.10f), ImVec2(c.x + r * 0.65f, c.y + r * 0.85f), color, r * 0.15f);
+    } else if (tabIdx == 1) { // Desktop
+        dl->AddRect(ImVec2(c.x - r, c.y - r * 0.72f), ImVec2(c.x + r, c.y + r * 0.45f), color, r * 0.2f, 0, r * 0.18f);
+        dl->AddLine(ImVec2(c.x, c.y + r * 0.45f), ImVec2(c.x, c.y + r * 0.82f), color, r * 0.20f);
+        dl->AddLine(ImVec2(c.x - r * 0.50f, c.y + r * 0.82f), ImVec2(c.x + r * 0.50f, c.y + r * 0.82f), color, r * 0.18f);
+    } else if (tabIdx == 2) { // Tools (wrench cross)
+        dl->AddLine(ImVec2(c.x - r * 0.78f, c.y - r * 0.78f), ImVec2(c.x + r * 0.78f, c.y + r * 0.78f), color, r * 0.24f);
+        dl->AddLine(ImVec2(c.x + r * 0.78f, c.y - r * 0.78f), ImVec2(c.x - r * 0.78f, c.y + r * 0.78f), color, r * 0.24f);
+    } else { // More (3 dots)
+        dl->AddCircleFilled(ImVec2(c.x - r * 0.62f, c.y), r * 0.22f, color, 12);
+        dl->AddCircleFilled(ImVec2(c.x, c.y), r * 0.22f, color, 12);
+        dl->AddCircleFilled(ImVec2(c.x + r * 0.62f, c.y), r * 0.22f, color, 12);
+    }
+}
+
+void DrawSmoothCrosshair(ImDrawList* dl, ImVec2 pos, float scale, int styleIdx, bool pressed) {
+    const Palette& p = Current();
+    ImU32 glowCol = ImGui::GetColorU32(ImVec4(p.accent.x, p.accent.y, p.accent.z, pressed ? 0.65f : 0.35f));
+    ImU32 darkCol = IM_COL32(0, 0, 0, 220);
+    ImU32 mainCol = pressed ? IM_COL32(34, 197, 94, 255) : IM_COL32(255, 255, 255, 250);
+
+    if (styleIdx == 1) { // Classic PC Arrow Cursor
+        ImVec2 arrow[7] = {
+            pos,
+            ImVec2(pos.x, pos.y + 18.0f * scale),
+            ImVec2(pos.x + 5.0f * scale, pos.y + 13.5f * scale),
+            ImVec2(pos.x + 8.5f * scale, pos.y + 20.5f * scale),
+            ImVec2(pos.x + 11.5f * scale, pos.y + 19.0f * scale),
+            ImVec2(pos.x + 8.0f * scale, pos.y + 12.2f * scale),
+            ImVec2(pos.x + 13.5f * scale, pos.y + 12.0f * scale)
+        };
+        dl->AddConvexPolyFilled(arrow, 7, mainCol);
+        dl->AddPolyline(arrow, 7, darkCol, ImDrawFlags_Closed, 1.5f * scale);
+        return;
+    }
+
+    if (styleIdx == 2) { // Hybrid Glowing Dot
+        dl->AddCircleFilled(pos, 10.0f * scale, glowCol, 20);
+        dl->AddCircle(pos, 7.0f * scale, darkCol, 20, 2.2f * scale);
+        dl->AddCircle(pos, 6.0f * scale, mainCol, 20, 1.5f * scale);
+        dl->AddCircleFilled(pos, 2.6f * scale, ImGui::GetColorU32(p.accent), 12);
+        return;
+    }
+
+    // Default 0: Precision Smooth Crosshair (requested by user!)
+    float gap = (pressed ? 3.0f : 5.0f) * scale;
+    float arm = 12.0f * scale;
+    // Soft glow ring
+    dl->AddCircle(pos, gap + arm * 0.45f, glowCol, 24, 2.2f * scale);
+    // Dark outline for contrast over both light and dark desktop windows
+    dl->AddLine(ImVec2(pos.x - gap - arm, pos.y), ImVec2(pos.x - gap, pos.y), darkCol, 3.8f * scale);
+    dl->AddLine(ImVec2(pos.x + gap, pos.y), ImVec2(pos.x + gap + arm, pos.y), darkCol, 3.8f * scale);
+    dl->AddLine(ImVec2(pos.x, pos.y - gap - arm), ImVec2(pos.x, pos.y - gap), darkCol, 3.8f * scale);
+    dl->AddLine(ImVec2(pos.x, pos.y + gap), ImVec2(pos.x, pos.y + gap + arm), darkCol, 3.8f * scale);
+    // Crisp white inner crosshair
+    dl->AddLine(ImVec2(pos.x - gap - arm, pos.y), ImVec2(pos.x - gap, pos.y), mainCol, 1.9f * scale);
+    dl->AddLine(ImVec2(pos.x + gap, pos.y), ImVec2(pos.x + gap + arm, pos.y), mainCol, 1.9f * scale);
+    dl->AddLine(ImVec2(pos.x, pos.y - gap - arm), ImVec2(pos.x, pos.y - gap), mainCol, 1.9f * scale);
+    dl->AddLine(ImVec2(pos.x, pos.y + gap), ImVec2(pos.x, pos.y + gap + arm), mainCol, 1.9f * scale);
+    // Center precision dot
+    dl->AddCircleFilled(pos, 2.2f * scale, ImGui::GetColorU32(pressed ? p.emerald : p.accent), 12);
 }
 
 } // namespace deskbox::theme

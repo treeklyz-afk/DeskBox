@@ -8,6 +8,7 @@
 
 #include <GLES3/gl3.h>
 #include <chrono>
+#include <cmath>
 #include <exception>
 
 namespace deskbox {
@@ -42,6 +43,23 @@ const char* GetResolutionLabel(int idx) {
     }
 }
 
+const char* GetThemeLabel(int idx) {
+    switch (idx) {
+        case 1: return "Cyber Cyan";
+        case 2: return "Emerald Matrix";
+        case 3: return "Royal Blue";
+        default: return "ZX Purple";
+    }
+}
+
+const char* GetCrosshairLabel(int idx) {
+    switch (idx) {
+        case 1: return "PC Arrow";
+        case 2: return "Hybrid Dot";
+        default: return "Crosshair";
+    }
+}
+
 void EngineInit(float density) {
     g_state.density = (density > 0.5f) ? density : 2.5f;
     float baseScale = g_state.density / 2.2f;
@@ -69,7 +87,7 @@ void EngineInit(float density) {
     fontCfg.SizePixels = 16.0f * baseScale;
     io.Fonts->AddFontDefault(&fontCfg);
 
-    theme::ApplyDeskBoxTheme(g_state.uiScale);
+    theme::ApplyDeskBoxTheme(g_state.uiScale, g_state.settings.themeIdx);
     ImGui_ImplOpenGL3_Init("#version 300 es");
 
     g_lastFrame = std::chrono::steady_clock::now();
@@ -84,7 +102,7 @@ void EngineResize(int width, int height, float density) {
         g_state.density = density;
     }
     float refScale = (width > height)
-        ? (static_cast<float>(height) / 560.0f)
+        ? (static_cast<float>(height) / 520.0f)
         : (static_cast<float>(width) / 410.0f);
     if (refScale < 0.85f) refScale = 0.85f;
     if (refScale > 2.20f) refScale = 2.20f;
@@ -97,7 +115,7 @@ void EngineResize(int width, int height, float density) {
         if (baseScale < 0.85f) baseScale = 0.85f;
         if (baseScale > 1.80f) baseScale = 1.80f;
         io.FontGlobalScale = g_state.uiScale / baseScale;
-        theme::ApplyDeskBoxTheme(g_state.uiScale);
+        theme::ApplyDeskBoxTheme(g_state.uiScale, g_state.settings.themeIdx);
     }
     glViewport(0, 0, width, height);
 }
@@ -107,12 +125,12 @@ static void RenderErrorOverlay(AppState& state, float rx, float ry, float rw, fl
     ImGui::SetNextWindowPos(ImVec2(rx + 18.0f * s, ry + rh * 0.25f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(rw - 36.0f * s, 260.0f * s), ImGuiCond_Always);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.14f, 0.06f, 0.08f, 0.98f));
-    ImGui::PushStyleColor(ImGuiCol_Border, theme::Danger);
+    ImGui::PushStyleColor(ImGuiCol_Border, theme::Danger());
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f);
     ImGui::Begin("##error_overlay", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
     ImGui::SetWindowFontScale(1.2f);
-    ImGui::TextColored(theme::Danger, "Error: %s",
+    ImGui::TextColored(theme::Danger(), "Error: %s",
                        state.errorTitle.empty() ? "Something went wrong" : state.errorTitle.c_str());
     ImGui::SetWindowFontScale(1.0f);
     ImGui::Separator();
@@ -124,12 +142,12 @@ static void RenderErrorOverlay(AppState& state, float rx, float ry, float rw, fl
     if (ImGui::Button("View Logs", ImVec2(halfW, 40.0f * s))) {
         state.showErrorOverlay = false;
         state.showBootSplash = false;
-        state.activeTab = Tab::Controls;
-        state.controlsSubTab = 1;
+        state.activeTab = Tab::More;
+        state.moreSubTab = 1;
     }
     ImGui::SameLine();
-    ImGui::PushStyleColor(ImGuiCol_Button, theme::Cyan);
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.04f, 0.08f, 0.12f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Button, theme::Accent());
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
     if (ImGui::Button("Dismiss", ImVec2(halfW, 40.0f * s))) {
         state.showErrorOverlay = false;
     }
@@ -152,9 +170,20 @@ void EngineRenderFrame() {
     io.DisplaySize = ImVec2(static_cast<float>(g_state.width), static_cast<float>(g_state.height));
     g_state.fps = io.Framerate;
 
+    // Silky-smooth exponential crosshair interpolation (~60-120Hz crisp feel!)
+    const float smoothFactor = 1.0f - std::exp(-28.0f * dt);
+    g_state.renderCursorX += (g_state.cursorX - g_state.renderCursorX) * smoothFactor;
+    g_state.renderCursorY += (g_state.cursorY - g_state.renderCursorY) * smoothFactor;
+
+    if (g_state.desktopToastTimer > 0.0f) {
+        g_state.desktopToastTimer -= dt;
+        if (g_state.desktopToastTimer < 0.0f) g_state.desktopToastTimer = 0.0f;
+    }
+
+    const auto& pal = theme::Current();
     glViewport(0, 0, g_state.width, g_state.height);
     glDisable(GL_SCISSOR_TEST);
-    glClearColor(theme::BgDark.x, theme::BgDark.y, theme::BgDark.z, 1.0f);
+    glClearColor(pal.bgDark.x, pal.bgDark.y, pal.bgDark.z, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
 
     ImGui_ImplOpenGL3_NewFrame();
@@ -183,20 +212,22 @@ void EngineRenderFrame() {
             if (g_state.showBootSplash) {
                 ui::RenderBootSplash(g_state);
             } else {
-                const float navH = 64.0f * g_state.uiScale;
+                const float navH = 66.0f * g_state.uiScale;
                 const float contentH = ImGui::GetContentRegionAvail().y - navH - 4.0f * g_state.uiScale;
 
                 switch (g_state.activeTab) {
-                    case Tab::Desktops: ui::RenderDesktopsTab(g_state, contentH); break;
-                    case Tab::Packages: ui::RenderPackagesTab(g_state, contentH); break;
-                    case Tab::ExeApps:  ui::RenderExeManagerTab(g_state, contentH); break;
-                    case Tab::Controls: ui::RenderControlsLogsTab(g_state, contentH); break;
+                    case Tab::Home:    ui::RenderHomeTab(g_state, contentH); break;
+                    case Tab::Desktop: ui::RenderDesktopsTab(g_state, contentH); break;
+                    case Tab::Tools:   ui::RenderPackagesTab(g_state, contentH); break;
+                    case Tab::More:    ui::RenderControlsLogsTab(g_state, contentH); break;
                 }
                 ui::RenderBottomNav(g_state, navH);
             }
 
             ImGui::End();
             ImGui::PopStyleVar();
+
+            ui::RenderModals(g_state);
         }
 
         if (g_state.showErrorOverlay) {
