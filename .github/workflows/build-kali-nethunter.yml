@@ -1,0 +1,383 @@
+name: Build Kali Linux NetHunter Bundle (zx.tar.gz)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "GitHub Release tag for Kali NetHunter bundle"
+        required: true
+        default: "kali-nethunter-v1"
+
+permissions:
+  contents: write
+
+jobs:
+  build-kali-zx:
+    name: Build Real Kali NetHunter ARM64 (zx.tar.gz)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free extra runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost 2>/dev/null || true
+          df -h
+
+      - name: Set up QEMU (arm64 emulation on x86_64 runner)
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Install packing tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pigz jq curl dpkg python3 xz-utils
+
+      - name: Build Official Kali Linux NetHunter ARM64 Rootfs
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/kali_out /tmp/dl packs
+          docker rm -f kali-nh-build 2>/dev/null || true
+          docker run --name kali-nh-build --platform linux/arm64 kalilinux/kali-rolling bash -c '
+            set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install -y --no-install-recommends \
+              xfce4 xfce4-terminal thunar thunar-archive-plugin \
+              xfce4-taskmanager xfce4-screenshooter mousepad ristretto galculator \
+              file-roller p7zip-full unzip zip \
+              tigervnc-standalone-server x11-xserver-utils x11-utils \
+              dbus-x11 mesa-utils xterm curl wget ca-certificates nano \
+              python3 python3-pip git htop net-tools iputils-ping \
+              dnsutils traceroute whois nmap tcpdump sqlite3 jq openssh-client \
+              fonts-dejavu-core fonts-liberation locales sudo procps zenity xdg-utils \
+              pulseaudio pulseaudio-utils alsa-utils libasound2-plugins \
+              adwaita-icon-theme wmctrl xdotool firefox-esr
+
+            # Authentic Kali Linux NetHunter Dark theme, icons & wallpaper (non-fatal fallback)
+            apt-get install -y --no-install-recommends kali-themes kali-defaults kali-menu || true
+            apt-get install -y --no-install-recommends kali-wallpapers-community || apt-get install -y --no-install-recommends kali-wallpapers-legacy || true
+            apt-get install -y --no-install-recommends gnome-themes-extra || true
+
+            apt-get clean
+            rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+
+            mkdir -p /root/Shared_SDCard /root/Desktop /opt/deskbox/bin /opt/wine /opt/dxvk /opt/drivers/virgl /opt/drivers/turnip /tmp/.X11-unix /run/dbus
+            mkdir -p /root/.config/gtk-3.0 /root/.config/xfce4/xfconf/xfce-perchannel-xml /root/.config/xfce4/terminal /root/.config/pulse /root/.mozilla/firefox/zxdefault.default-esr
+            chmod 1777 /tmp /tmp/.X11-unix
+
+            printf "hosts: files dns\nnetworks: files\npasswd: files\ngroup: files\nshadow: files\n" > /etc/nsswitch.conf
+            printf "127.0.0.1 localhost kali\n::1 localhost ip6-localhost ip6-loopback\n" > /etc/hosts
+            printf "options timeout:2 attempts:2 single-request-reopen\nnameserver 8.8.8.8\nnameserver 1.1.1.1\nnameserver 9.9.9.9\n" > /etc/resolv.conf
+            echo "kali-nethunter" > /etc/hostname
+
+            # Pick Kali-Dark if installed, else Adwaita-dark
+            GTK_THEME_NAME="Adwaita-dark"
+            [ -d /usr/share/themes/Kali-Dark ] && GTK_THEME_NAME="Kali-Dark"
+            ICON_THEME_NAME="Adwaita"
+            [ -d /usr/share/icons/Flat-Remix-Blue-Dark ] && ICON_THEME_NAME="Flat-Remix-Blue-Dark"
+
+            cat > /root/.config/gtk-3.0/settings.ini << EOF
+          [Settings]
+          gtk-theme-name=${GTK_THEME_NAME}
+          gtk-icon-theme-name=${ICON_THEME_NAME}
+          gtk-application-prefer-dark-theme=1
+          gtk-font-name=DejaVu Sans 10
+          EOF
+
+            cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml << EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xsettings" version="1.0">
+            <property name="Net" type="empty">
+              <property name="ThemeName" type="string" value="${GTK_THEME_NAME}"/>
+              <property name="IconThemeName" type="string" value="${ICON_THEME_NAME}"/>
+            </property>
+            <property name="Xft" type="empty">
+              <property name="DPI" type="int" value="110"/>
+              <property name="Antialias" type="int" value="1"/>
+              <property name="Hinting" type="int" value="1"/>
+              <property name="RGBA" type="string" value="rgb"/>
+            </property>
+          </channel>
+          EOF
+
+            WM_THEME_NAME="Default"
+            [ -d /usr/share/themes/Kali-Dark/xfwm4 ] && WM_THEME_NAME="Kali-Dark"
+            cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml << EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfwm4" version="1.0">
+            <property name="general" type="empty">
+              <property name="theme" type="string" value="${WM_THEME_NAME}"/>
+              <property name="use_compositing" type="bool" value="false"/>
+              <property name="shadow_under_popup" type="bool" value="false"/>
+              <property name="shadow_under_dock" type="bool" value="false"/>
+              <property name="title_font" type="string" value="DejaVu Sans Bold 9"/>
+            </property>
+          </channel>
+          EOF
+
+            cat > /root/.config/xfce4/terminal/terminalrc << "EOF"
+          [Configuration]
+          ColorForeground=#e6edf7
+          ColorBackground=#080d18
+          ColorCursor=#38bdf8
+          ColorBackgroundVary=FALSE
+          FontName=DejaVu Sans Mono 11
+          MiscAlwaysShowTabs=FALSE
+          MiscConfirmClose=FALSE
+          ScrollingLines=3000
+          EOF
+
+            cat > /root/.config/pulse/default.pa << "EOF"
+          load-module module-null-sink sink_name=deskbox_sink sink_properties=device.description=ZX_Audio
+          set-default-sink deskbox_sink
+          load-module module-simple-protocol-tcp source=deskbox_sink.monitor rate=44100 format=s16le channels=2 record=true port=4712 listen=127.0.0.1
+          load-module module-native-protocol-tcp auth-anonymous=1 listen=127.0.0.1 port=4713
+          EOF
+
+            # Singleton fast dark Firefox ESR with full PRoot networking fixes
+            cat > /root/.mozilla/firefox/zxdefault.default-esr/user.js << "UJ"
+          user_pref("network.process.enabled", false);
+          user_pref("security.sandbox.socket.process.level", 0);
+          user_pref("security.sandbox.content.level", 0);
+          user_pref("security.sandbox.gpu.level", 0);
+          user_pref("network.dns.disableIPv6", true);
+          user_pref("network.trr.mode", 5);
+          user_pref("network.http.http3.enabled", false);
+          user_pref("network.proxy.type", 0);
+          user_pref("dom.ipc.processCount", 2);
+          user_pref("layers.acceleration.disabled", true);
+          user_pref("gfx.webrender.software", true);
+          user_pref("gfx.webrender.all", false);
+          user_pref("browser.tabs.warnOnClose", false);
+          user_pref("browser.shell.checkDefaultBrowser", false);
+          user_pref("browser.sessionstore.resume_from_crash", false);
+          user_pref("browser.startup.page", 1);
+          user_pref("browser.startup.homepage", "https://www.google.com");
+          user_pref("trailhead.firstrun.didSeeAboutWelcome", true);
+          user_pref("datareporting.policy.firstRunURL", "");
+          user_pref("datareporting.policy.dataSubmissionEnabled", false);
+          user_pref("browser.aboutwelcome.enabled", false);
+          user_pref("ui.systemUsesDarkTheme", 1);
+          user_pref("layout.css.prefers-color-scheme.content-override", 0);
+          user_pref("extensions.activeThemeID", "firefox-compact-dark@mozilla.org");
+          user_pref("media.cubeb.sandbox", false);
+          user_pref("media.autoplay.default", 0);
+          UJ
+
+            cat > /root/.mozilla/firefox/profiles.ini << "PI"
+          [Profile0]
+          Name=zxdefault
+          IsRelative=1
+          Path=zxdefault.default-esr
+          Default=1
+
+          [General]
+          StartWithLastProfile=1
+          Version=2
+          PI
+
+            cat > /usr/local/bin/zx-browser << "EOF"
+          #!/bin/sh
+          export DISPLAY="${DISPLAY:-:1}"
+          export MOZ_DISABLE_CONTENT_SANDBOX=1
+          export MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
+          export MOZ_DISABLE_RDD_SANDBOX=1
+          export MOZ_DISABLE_GMP_SANDBOX=1
+          export PULSE_SERVER=127.0.0.1
+          export XDG_RUNTIME_DIR=/tmp/runtime-root
+          if pgrep -f "firefox-esr" >/dev/null 2>&1; then
+            command -v wmctrl >/dev/null 2>&1 && (wmctrl -x -a Navigator.firefox-esr || wmctrl -a Firefox || true)
+            [ -n "$1" ] && exec firefox-esr --new-tab "$1"
+            exit 0
+          fi
+          exec firefox-esr "$@"
+          EOF
+            chmod +x /usr/local/bin/zx-browser
+
+            # Real .EXE runner (double-click any .exe inside Thunar!)
+            cat > /usr/local/bin/zx-run-exe << "EOF"
+          #!/bin/sh
+          EXE="$1"
+          if [ -z "$EXE" ]; then
+            EXE="$(zenity --file-selection --title="Select Windows .EXE file" --file-filter="*.exe *.EXE" 2>/dev/null || true)"
+          fi
+          [ -z "$EXE" ] && exit 0
+          WINEBIN=""
+          for c in /opt/wine/bin/wine64 /opt/wine/bin/wine /opt/wine/*/bin/wine64 /opt/wine/*/bin/wine; do
+            if [ -x "$c" ]; then WINEBIN="$c"; break; fi
+          done
+          if [ -z "$WINEBIN" ] || [ ! -x /opt/deskbox/bin/libbox64.so ]; then
+            zenity --warning --title="Wine + Box64 Missing" --text="Could not locate Wine/Box64 runtime.\nFile: $EXE" 2>/dev/null || echo "[ZX] Wine/Box64 missing."
+            exit 1
+          fi
+          export WINEPREFIX=/root/.wine
+          export BOX64_DYNAREC=1
+          export BOX64_NOBANNER=1
+          export PULSE_SERVER=127.0.0.1
+          export DISPLAY="${DISPLAY:-:1}"
+          mkdir -p "$WINEPREFIX"
+          exec /opt/deskbox/bin/libbox64.so "$WINEBIN" "$EXE"
+          EOF
+            chmod +x /usr/local/bin/zx-run-exe
+
+            cat > /usr/share/applications/zx-wine.desktop << "EOF"
+          [Desktop Entry]
+          Name=Run Windows EXE (Wine+Box64)
+          Exec=/usr/local/bin/zx-run-exe %f
+          Type=Application
+          Terminal=false
+          Icon=applications-system
+          MimeType=application/x-msdownload;application/x-ms-dos-executable;application/x-wine-extension-msp;
+          Categories=System;Utility;
+          EOF
+            update-desktop-database /usr/share/applications 2>/dev/null || true
+            xdg-mime default zx-wine.desktop application/x-msdownload 2>/dev/null || true
+
+            # NetHunter Desktop shortcuts
+            cat > /root/Desktop/Kali_Terminal.desktop << "EOF"
+          [Desktop Entry]
+          Name=Kali Terminal
+          Exec=xfce4-terminal
+          Icon=utilities-terminal
+          Type=Application
+          EOF
+            cat > /root/Desktop/Web_Browser.desktop << "EOF"
+          [Desktop Entry]
+          Name=Firefox Browser
+          Exec=/usr/local/bin/zx-browser
+          Icon=firefox-esr
+          Type=Application
+          EOF
+            cat > /root/Desktop/Shared_SDCard.desktop << "EOF"
+          [Desktop Entry]
+          Name=Phone Storage
+          Exec=thunar /root/Shared_SDCard
+          Icon=folder
+          Type=Application
+          EOF
+            cat > /root/Desktop/Run_EXE.desktop << "EOF"
+          [Desktop Entry]
+          Name=Run Windows .EXE
+          Exec=/usr/local/bin/zx-run-exe
+          Icon=applications-system
+          Type=Application
+          EOF
+            cat > /root/Desktop/TaskManager.desktop << "EOF"
+          [Desktop Entry]
+          Name=Task Manager
+          Exec=xfce4-taskmanager
+          Icon=utilities-system-monitor
+          Type=Application
+          EOF
+            chmod +x /root/Desktop/*.desktop
+
+            cat > /root/.xstartup << "EOF"
+          #!/bin/sh
+          unset SESSION_MANAGER
+          unset DBUS_SESSION_BUS_ADDRESS
+          export XDG_RUNTIME_DIR=/tmp/runtime-root
+          export QT_X11_NO_MITSHM=1
+          export NO_AT_BRIDGE=1
+          export MOZ_DISABLE_CONTENT_SANDBOX=1
+          export MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
+          export PULSE_SERVER=127.0.0.1
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          exec dbus-launch --exit-with-session startxfce4
+          EOF
+            chmod +x /root/.xstartup
+          '
+
+          echo "=== Exporting Kali rootfs into /tmp/kali_out ==="
+          docker export kali-nh-build | tar -x -C /tmp/kali_out
+          docker rm -f kali-nh-build
+
+          echo "=== Baking PRoot networking files after docker export ==="
+          printf "hosts: files dns\nnetworks: files\npasswd: files\ngroup: files\nshadow: files\n" > /tmp/kali_out/etc/nsswitch.conf
+          printf "127.0.0.1 localhost kali-nethunter\n::1 localhost ip6-localhost ip6-loopback\n" > /tmp/kali_out/etc/hosts
+          printf "options timeout:2 attempts:2 single-request-reopen\nnameserver 8.8.8.8\nnameserver 1.1.1.1\nnameserver 9.9.9.9\n" > /tmp/kali_out/etc/resolv.conf
+          echo "kali-nethunter" > /tmp/kali_out/etc/hostname
+
+          echo "=== Fetching & baking Wine 11.23, DXVK 3.2.1, Turnip v25.1 & VirGL directly from upstream ==="
+          curl -fSL "https://github.com/Kron4ek/Wine-Builds/releases/download/11.23/wine-11.23-amd64.tar.xz" -o /tmp/dl/wine.tar.xz
+          tar -xJf /tmp/dl/wine.tar.xz -C /tmp/kali_out/opt/wine
+
+          curl -fSL "https://github.com/doitsujin/dxvk/releases/download/v3.2.1/dxvk-3.2.1.tar.gz" -o /tmp/dl/dxvk.tar.gz
+          tar -xzf /tmp/dl/dxvk.tar.gz -C /tmp/kali_out/opt/dxvk
+
+          mkdir -p /tmp/kali_out/opt/drivers/turnip/lib
+          curl -fSL "https://github.com/K11MCH1/WinlatorTurnipDrivers/releases/download/winlator_v25.1_r2/libvulkan_freedreno.so" -o /tmp/kali_out/opt/drivers/turnip/lib/libvulkan_freedreno.so
+
+          REPO_BASE="https://packages-cf.termux.dev/apt/termux-main"
+          curl -fSL "${REPO_BASE}/dists/stable/main/binary-aarch64/Packages" -o /tmp/dl/Packages
+          for pkg in virglrenderer-bin angle-android libepoxy; do
+            REL="$(awk -v p="$pkg" '
+              $0 == "Package: " p { found=1; next }
+              found && /^Filename: / { print $2; exit }
+              found && /^$/ { found=0 }
+            ' /tmp/dl/Packages)"
+            if [ -n "$REL" ]; then
+              curl -fSL "${REPO_BASE}/${REL}" -o "/tmp/dl/${pkg}.deb"
+              dpkg-deb -x "/tmp/dl/${pkg}.deb" /tmp/kali_out/opt/drivers/virgl
+            fi
+          done
+
+          echo "=== Packing single fast-extracting zx.tar.gz (native C zlib on Android!) ==="
+          tar -cf - -C /tmp/kali_out . | pigz -5 > packs/zx.tar.gz
+          rm -rf /tmp/kali_out /tmp/dl
+          ls -lh packs/zx.tar.gz
+
+      - name: Generate packages-manifest.json with exact SHA-256
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          from datetime import date
+
+          tag = "${{ inputs.release_tag }}"
+          path = "packs/zx.tar.gz"
+          size_mb = max(1, round(os.path.getsize(path) / (1024 * 1024)))
+          h = hashlib.sha256()
+          with open(path, "rb") as f:
+              for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                  h.update(chunk)
+
+          manifest = {
+              "schema_version": 1,
+              "updated_at": date.today().isoformat(),
+              "repo": "treeklyz-afk/DeskBox",
+              "release_tag": tag,
+              "packages": [
+                  {
+                      "id": "zx-kali-nethunter",
+                      "name": "Kali Linux NetHunter (zx.tar.gz)",
+                      "category": "desktop",
+                      "description": "Complete Dark Kali NetHunter XFCE4 + Firefox (Net Fixed) + Audio + Wine 11.23 + DXVK + GPU + CLI Tools.",
+                      "version": "3.0.0",
+                      "size_mb": size_mb,
+                      "archive_type": "tar.gz",
+                      "sha256": h.hexdigest(),
+                      "url": f"https://github.com/treeklyz-afk/DeskBox/releases/download/{tag}/zx.tar.gz",
+                      "recommended": True,
+                      "install_subdir": "containers/kali-nethunter",
+                      "desktop_cmd": "startxfce4"
+                  }
+              ]
+          }
+          with open("packs/packages-manifest.json", "w") as out:
+              json.dump(manifest, out, indent=2)
+          print(json.dumps(manifest, indent=2))
+          PY
+
+      - name: Publish zx.tar.gz & manifest to GitHub Release (${{ inputs.release_tag }})
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "ZX Kali Linux NetHunter Pack ($TAG)" \
+              --notes "Complete offline-ready ARM64 Kali Linux NetHunter Dark Desktop (zx.tar.gz) — includes XFCE4, Kali-Dark theme, Firefox ESR (PRoot networking fixed), PulseAudio, Wine 11.23, DXVK 3.2.1, VirGL, Turnip, and NetHunter CLI tools."
+          gh release upload "$TAG" packs/* --clobber
