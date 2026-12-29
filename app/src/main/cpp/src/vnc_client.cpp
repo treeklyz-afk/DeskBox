@@ -71,6 +71,7 @@ void VncClient::MarkDirtyRect(int x, int y, int rw, int rh) {
 void VncClient::Connect(const std::string& host, int port) {
     Disconnect();
     stopFlag_.store(false);
+    hasFirstFrame_.store(false);
     SetStatus("Connecting to Linux display...");
     worker_ = std::thread(&VncClient::WorkerLoop, this, host, port);
 }
@@ -86,6 +87,7 @@ void VncClient::Disconnect() {
         worker_.join();
     }
     connected_.store(false);
+    hasFirstFrame_.store(false);
     dirty_.store(false);
     SetStatus("Disconnected");
 }
@@ -98,6 +100,7 @@ void VncClient::ResetGlResources() {
     texW_ = 0;
     texH_ = 0;
     fullUpload_.store(true);
+    hasFirstFrame_.store(false);
 }
 
 bool VncClient::ReadExact(int fd, uint8_t* buf, size_t len) {
@@ -265,7 +268,13 @@ void VncClient::WorkerLoop(std::string host, int port) {
 
     {
         std::lock_guard<std::mutex> lock(fbMtx_);
-        framebuffer_.assign(static_cast<size_t>(w) * static_cast<size_t>(h) * 4u, 255u);
+        framebuffer_.resize(static_cast<size_t>(w) * static_cast<size_t>(h) * 4u);
+        for (size_t i = 0; i < framebuffer_.size(); i += 4) {
+            framebuffer_[i + 0] = 0x08u;
+            framebuffer_[i + 1] = 0x0Du;
+            framebuffer_[i + 2] = 0x18u;
+            framebuffer_[i + 3] = 0xFFu;
+        }
         fbWidth_.store(w);
         fbHeight_.store(h);
         dirtyX0_ = 0;
@@ -273,10 +282,11 @@ void VncClient::WorkerLoop(std::string host, int port) {
         dirtyX1_ = w;
         dirtyY1_ = h;
         fullUpload_.store(true);
-        dirty_.store(true);
+        dirty_.store(false);
+        hasFirstFrame_.store(false);
     }
     connected_.store(true);
-    SetStatus("Live Linux Desktop Connected");
+    SetStatus("Connected - waiting for first frame...");
 
     auto sendFbReq = [&](uint8_t incremental) -> bool {
         uint8_t req[10] = {};
@@ -348,6 +358,10 @@ void VncClient::WorkerLoop(std::string host, int port) {
                         for (size_t px = 3; px < copyW * 4u; px += 4) dst[px] = 255u;
                     }
                     MarkDirtyRect(rx, ry, rw, rht);
+                    if (!hasFirstFrame_.load() && rw > 0 && rht > 0) {
+                        hasFirstFrame_.store(true);
+                        SetStatus("Live Kali NetHunter Desktop");
+                    }
                 } else if (encType == 1) { // CopyRect (blazing fast scroll & window drag!)
                     uint8_t cr[4];
                     if (!ReadExact(fd, cr, 4)) {
@@ -375,6 +389,10 @@ void VncClient::WorkerLoop(std::string host, int port) {
                             }
                         }
                         MarkDirtyRect(rx, ry, copyW, copyH);
+                        if (!hasFirstFrame_.load()) {
+                            hasFirstFrame_.store(true);
+                            SetStatus("Live Kali NetHunter Desktop");
+                        }
                     }
                 } else {
                     break;
@@ -407,6 +425,7 @@ void VncClient::WorkerLoop(std::string host, int port) {
 }
 
 GLuint VncClient::UpdateAndGetTexture() {
+    if (!hasFirstFrame_.load()) return 0;
     if (!connected_.load() && glTex_ == 0) return 0;
     int w = fbWidth_.load();
     int h = fbHeight_.load();

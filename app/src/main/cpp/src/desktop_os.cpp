@@ -430,7 +430,7 @@ static void RenderTaskManagerApp(AppState& state, float s) {
     ImGui::Separator();
     ImGui::TextColored(theme::TextMuted(), "Linux Display: %s", GetVncClient().StatusText().c_str());
     if (ImGui::SmallButton("Start/Retry Linux X11")) {
-        std::string cmd = std::string("LAUNCH_DESKTOP|debian12-lxqt|startlxqt|") +
+        std::string cmd = std::string("LAUNCH_DESKTOP|zx-kali-nethunter|startxfce4|") +
                           GetResolutionLabel(state.settings.resolutionIdx) + "|" +
                           GetGpuModeLabel(state.settings.gpuModeIdx) + "|" +
                           (state.settings.audioEnabled ? "1" : "0") + "|" +
@@ -512,7 +512,7 @@ static void RenderCalculatorApp(float s) {
 }
 
 static void RenderAppCenterApp(AppState& state, float s) {
-    ImGui::TextColored(theme::Accent(), "DEBIAN APT PACKAGE INSTALLER");
+    ImGui::TextColored(theme::Accent(), "KALI APT PACKAGE INSTALLER");
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 135.0f * s);
     ImGui::InputTextWithHint("##apt_pkg", "e.g. htop, nano, python3, neofetch", g_os.aptPkgName, sizeof(g_os.aptPkgName));
     ImGui::SameLine();
@@ -598,7 +598,7 @@ static void RenderLinuxX11StatusApp(AppState& state, float s) {
     ImGui::TextColored(vnc.IsConnected() ? theme::Emerald() : theme::Amber(),
                        "Display Server: %s", vnc.StatusText().c_str());
     ImGui::Separator();
-    ImGui::TextWrapped("PRoot runs Debian 12 + LXQt / Ubuntu 24.04 + XFCE4 + Xtigervnc on localhost:5901.");
+    ImGui::TextWrapped("PRoot runs Kali Linux NetHunter Dark XFCE4 + Xtigervnc on localhost:5901.");
     ImGui::Dummy(ImVec2(0, 6.0f * s));
     if (vnc.IsConnected()) {
         if (ImGui::Button("Switch to Fullscreen Linux X11 GUI", ImVec2(-1.0f, 38.0f * s))) {
@@ -606,7 +606,7 @@ static void RenderLinuxX11StatusApp(AppState& state, float s) {
         }
     } else {
         if (ImGui::Button("Boot / Retry Linux X11 Desktop", ImVec2(-1.0f, 38.0f * s))) {
-            state.PushAction(std::string("LAUNCH_DESKTOP|debian12-lxqt|startlxqt|") +
+            state.PushAction(std::string("LAUNCH_DESKTOP|zx-kali-nethunter|startxfce4|") +
                              GetResolutionLabel(state.settings.resolutionIdx) + "|" +
                              GetGpuModeLabel(state.settings.gpuModeIdx) + "|" +
                              (state.settings.audioEnabled ? "1" : "0") + "|" +
@@ -710,17 +710,17 @@ void RenderDesktopOs(AppState& state) {
     const PackageInfo* installedDesk = FindInstalledDesktopPack(state);
 
     // =========================================================================
-    // STATE C: REAL LINUX DESKTOP CONNECTED (100% FULLSCREEN DEBIAN / UBUNTU!)
+    // STATE C: REAL KALI NETHUNTER DESKTOP CONNECTED (ONLY AFTER FIRST REAL FRAME!)
     // =========================================================================
-    if (vncTex != 0 && vnc.IsConnected()) {
-        // Deep black letterbox around aspect-exact Linux desktop
-        bg->AddRectFilled(ImVec2(0, 0), ImVec2(fw, fh), IM_COL32(4, 6, 12, 255));
+    if (vncTex != 0 && vnc.IsConnected() && vnc.HasFirstFrame()) {
+        // Deep dark letterbox around aspect-exact Linux desktop
+        bg->AddRectFilled(ImVec2(0, 0), ImVec2(fw, fh), IM_COL32(8, 13, 24, 255));
         VncRect vr = state.ComputeVncRect(vnc.FrameWidth(), vnc.FrameHeight());
         bg->AddImage(static_cast<ImTextureID>(vncTex), ImVec2(vr.x0, vr.y0), ImVec2(vr.x1, vr.y1));
 
         // Brief connection toast
         if (state.desktopToastTimer > 0.0f) {
-            const float tw = 248.0f * s;
+            const float tw = 264.0f * s;
             ImGui::SetNextWindowPos(ImVec2(vr.x0 + 10.0f * s, 10.0f * s), ImGuiCond_Always);
             ImGui::SetNextWindowSize(ImVec2(tw, 34.0f * s), ImGuiCond_Always);
             ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.08f, 0.16f, 0.85f));
@@ -729,16 +729,16 @@ void RenderDesktopOs(AppState& state) {
             ImGui::Begin("##real_ok_toast", nullptr,
                          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs);
-            ImGui::TextColored(p.emerald, "[OK] Real Linux Connected!");
+            ImGui::TextColored(p.emerald, "[OK] Kali NetHunter Connected!");
             ImGui::End();
             ImGui::PopStyleVar();
             ImGui::PopStyleColor(2);
         }
 
-        // Compact non-clipping floating controls at top-right (keeps Ubuntu panel unobstructed)
+        // Compact non-clipping floating controls at top-right (keeps XFCE panel unobstructed)
         const float pillRight = fw - state.safeRight - 8.0f * s;
         if (!state.controlBarExpanded) {
-            // Twin 1-tap pills: [KB] (instant keyboard for Ubuntu Terminal/Browser) + [ZX] (full controls)
+            // Twin 1-tap pills: [KB] (instant keyboard for Kali Terminal/Browser) + [ZX] (full controls)
             const float groupW = 104.0f * s;
             ImGui::SetNextWindowPos(ImVec2(pillRight - groupW, 8.0f * s), ImGuiCond_Always);
             ImGui::SetNextWindowSize(ImVec2(groupW, 34.0f * s), ImGuiCond_Always);
@@ -898,7 +898,7 @@ void RenderDesktopOs(AppState& state) {
     }
 
     // =========================================================================
-    // STATE A / B: SETUP REQUIRED OR BOOTING REAL UBUNTU ALL-IN-ONE
+    // STATE A / B: SETUP REQUIRED OR BOOTING KALI LINUX NETHUNTER (zx.tar.gz)
     // =========================================================================
     DrawWallpaper(bg, fw, fh, 0);
 
@@ -914,14 +914,16 @@ void RenderDesktopOs(AppState& state) {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
 
     if (!installedDesk) {
-        // STATE A: Single All-In-One Pack setup!
-        const PackageInfo* bundle = FindPackById(state, "zx-desktop-bundle");
-        const char* dlId = bundle ? "zx-desktop-bundle" : "ubuntu24-xfce";
-        int mb = bundle ? bundle->sizeMb : 520;
+        // STATE A: Single Kali NetHunter zx.tar.gz Setup / Local Auto-Detect!
+        const PackageInfo* bundle = FindPackById(state, "zx-kali-nethunter");
+        const char* dlId = "zx-kali-nethunter";
+        int mb = bundle ? bundle->sizeMb : 680;
+        bool localReady = (bundle && bundle->status == 2 && bundle->errorMsg.find("Found ") != std::string::npos);
+
         ImGui::SetWindowFontScale(1.25f);
-        ImGui::TextColored(p.accent, "ZX Ubuntu All-In-One Setup");
+        ImGui::TextColored(p.accent, "Kali Linux NetHunter Setup");
         ImGui::SetWindowFontScale(1.0f);
-        ImGui::TextWrapped("1 single fast file! Ubuntu 24.04 Dark + Firefox (Internet Fixed) + Audio + Wine 11.23 + DXVK + GPU. Runs 100%% OFFLINE forever!");
+        ImGui::TextWrapped("1 single file (zx.tar.gz)! Kali Rolling Dark XFCE4 + Firefox (Internet Fixed) + Audio + Wine 11.23 + DXVK + GPU + CLI Tools. Runs 100%% OFFLINE forever!");
         ImGui::Separator();
         ImGui::Dummy(ImVec2(0, 8.0f * s));
 
@@ -939,7 +941,7 @@ void RenderDesktopOs(AppState& state) {
                               activePkg->speedMbps, activePkg->progress * 100.0f);
             } else {
                 std::snprintf(ov, sizeof(ov), "%s | %.0f%%",
-                              activePkg->errorMsg.empty() ? "Fast Extracting..." : activePkg->errorMsg.c_str(),
+                              activePkg->errorMsg.empty() ? "Fast Extracting zx.tar..." : activePkg->errorMsg.c_str(),
                               activePkg->progress * 100.0f);
             }
             ImGui::ProgressBar(activePkg->progress, ImVec2(-1.0f, 36.0f * s), ov);
@@ -947,8 +949,14 @@ void RenderDesktopOs(AppState& state) {
             ImGui::TextColored(p.emerald, "Saved permanently in /sdcard/DeskBox/Packs (offline ready).");
         } else {
             char btnLbl[96];
-            std::snprintf(btnLbl, sizeof(btnLbl), "Download & Install All-In-One (%d MB)", mb);
-            if (theme::DrawGradientPillButton("##btn_dl_ubu_full", btnLbl,
+            if (localReady) {
+                std::snprintf(btnLbl, sizeof(btnLbl), "Extract Local zx.tar (0 MB Data)");
+                ImGui::TextColored(p.emerald, "[AUTO-DETECTED] %s", bundle->errorMsg.c_str());
+                ImGui::Dummy(ImVec2(0, 4.0f * s));
+            } else {
+                std::snprintf(btnLbl, sizeof(btnLbl), "Download & Extract zx.tar.gz (%d MB)", mb);
+            }
+            if (theme::DrawGradientPillButton("##btn_dl_kali_full", btnLbl,
                                                ImVec2(ImGui::GetContentRegionAvail().x, 48.0f * s), s)) {
                 state.PushAction(std::string("DOWNLOAD|") + dlId);
             }
@@ -959,16 +967,19 @@ void RenderDesktopOs(AppState& state) {
             state.PushAction("STOP_SESSION");
         }
     } else {
-        // STATE B: REAL staged boot progress bar (0% -> 100%)!
+        // STATE B: REAL staged boot progress bar (0% -> 100%) until first real Kali frame arrives!
+        bool awaitingFrame = (vnc.IsConnected() && !vnc.HasFirstFrame());
+        const char* stageTxt = awaitingFrame ? "Rendering first Kali desktop frame..." : state.bootStage.c_str();
+        float shownProg = awaitingFrame ? 0.94f : ((state.bootProgress > 0.02f) ? state.bootProgress : 0.12f);
+
         ImGui::SetWindowFontScale(1.25f);
-        ImGui::TextColored(p.accent, "Starting Real Ubuntu Desktop...");
+        ImGui::TextColored(p.accent, "Starting Kali NetHunter Desktop...");
         ImGui::SetWindowFontScale(1.0f);
-        ImGui::TextColored(p.emerald, "%s  |  Offline Ready", state.bootStage.c_str());
+        ImGui::TextColored(p.emerald, "%s  |  Offline Ready", stageTxt);
         ImGui::Separator();
 
-        float shownProg = (state.bootProgress > 0.02f) ? state.bootProgress : 0.12f;
         char bpLabel[96];
-        std::snprintf(bpLabel, sizeof(bpLabel), "%s (%.0f%%)", state.bootStage.c_str(), shownProg * 100.0f);
+        std::snprintf(bpLabel, sizeof(bpLabel), "%s (%.0f%%)", stageTxt, shownProg * 100.0f);
         ImGui::ProgressBar(shownProg, ImVec2(-1.0f, 28.0f * s), bpLabel);
         ImGui::Dummy(ImVec2(0, 4.0f * s));
 

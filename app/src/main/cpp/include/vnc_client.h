@@ -33,6 +33,7 @@ public:
     void SendTextUtf8(const char* utf8);
 
     bool IsConnected() const { return connected_.load(); }
+    bool HasFirstFrame() const { return hasFirstFrame_.load(); }
     int FrameWidth() const { return fbWidth_.load(); }
     int FrameHeight() const { return fbHeight_.load(); }
     std::string StatusText() const {
@@ -50,6 +51,7 @@ private:
 
     std::atomic<bool> stopFlag_{false};
     std::atomic<bool> connected_{false};
+    std::atomic<bool> hasFirstFrame_{false};
     std::atomic<bool> dirty_{false};
     std::atomic<bool> fullUpload_{true};
     std::atomic<int> fbWidth_{0};

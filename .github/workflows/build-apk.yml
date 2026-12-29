@@ -44,10 +44,9 @@ jobs:
           if gh release download core-runtime-v2 --pattern "*.so" --dir app/src/main/jniLibs/arm64-v8a --clobber; then
             echo "Bundled clean NDK native runtime binaries (core-runtime-v2):"
             ls -lh app/src/main/jniLibs/arm64-v8a/
-          elif gh release download core-runtime-v1 --pattern "*.so" --dir app/src/main/jniLibs/arm64-v8a --clobber; then
-            echo "Fallback: bundled core-runtime-v1"
           else
-            echo "No core-runtime release found yet; building core UI shell APK."
+            echo "No core-runtime-v2 release found; failing cleanly." >&2
+            exit 1
           fi
 
       - name: Set up Gradle 8.9

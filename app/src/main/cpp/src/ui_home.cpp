@@ -115,7 +115,7 @@ void RenderHomeTab(AppState& state, float contentHeight) {
         ImGui::SetCursorScreenPos(ImVec2(cPos.x + 8.0f * s, cPos.y + 136.0f * s));
         if (theme::DrawGradientPillButton("##hero_enter_desktop", "Enter Desktop",
                                            ImVec2(innerW - 16.0f * s, 50.0f * s), s)) {
-            const char* id = desk ? desk->id.c_str() : "zx-desktop-bundle";
+            const char* id = desk ? desk->id.c_str() : "zx-kali-nethunter";
             const char* cmdName = desk ? desk->desktopCmd.c_str() : "startxfce4";
             std::string cmd = std::string("LAUNCH_DESKTOP|") + id + "|" + cmdName + "|" +
                               GetResolutionLabel(state.settings.resolutionIdx) + "|" +
@@ -126,9 +126,9 @@ void RenderHomeTab(AppState& state, float contentHeight) {
         }
         ImGui::SetCursorScreenPos(ImVec2(cPos.x + 12.0f * s, cPos.y + 194.0f * s));
         if (desk) {
-            ImGui::TextColored(p.emerald, "[OK] Ubuntu Desktop Ready (Offline Works!)");
+            ImGui::TextColored(p.emerald, "[OK] Kali NetHunter Ready (Offline Works!)");
         } else {
-            ImGui::TextColored(p.amber, "[!] Tap Enter Desktop for 1-File Setup");
+            ImGui::TextColored(p.amber, "[!] Tap Enter Desktop for zx.tar.gz Setup");
         }
     }
     theme::EndCard();

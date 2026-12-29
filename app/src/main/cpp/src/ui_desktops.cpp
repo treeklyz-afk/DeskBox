@@ -64,10 +64,15 @@ static void RenderDesktopCard(AppState& state,
             const char* msg = pkg->errorMsg.empty() ? "Extracting files..." : pkg->errorMsg.c_str();
             ImGui::ProgressBar(pkg->progress, ImVec2(btnW, 32.0f * s), msg);
         } else {
+            bool localReady = (paused && pkg && pkg->errorMsg.find("Found ") != std::string::npos);
             char dlLabel[64];
-            std::snprintf(dlLabel, sizeof(dlLabel), "%s (%d MB)",
-                          paused ? "Resume Pack" : (hasError ? "Retry Pack" : "Download Pack"), sizeMb);
-            ImGui::PushStyleColor(ImGuiCol_Button, theme::Accent());
+            if (localReady) {
+                std::snprintf(dlLabel, sizeof(dlLabel), "Extract Local zx.tar (0 MB)");
+            } else {
+                std::snprintf(dlLabel, sizeof(dlLabel), "%s (%d MB)",
+                              paused ? "Resume Pack" : (hasError ? "Retry Pack" : "Download zx.tar.gz"), sizeMb);
+            }
+            ImGui::PushStyleColor(ImGuiCol_Button, localReady ? theme::Emerald() : theme::Accent());
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
             if (ImGui::Button(dlLabel, ImVec2(btnW, 42.0f * s))) {
                 state.PushAction(std::string("DOWNLOAD|") + pkgId);
@@ -76,6 +81,10 @@ static void RenderDesktopCard(AppState& state,
             if (hasError && !pkg->errorMsg.empty()) {
                 ImGui::PushTextWrapPos(ImGui::GetWindowWidth() - 16.0f * s);
                 ImGui::TextColored(theme::Danger(), "%s", pkg->errorMsg.c_str());
+                ImGui::PopTextWrapPos();
+            } else if (localReady) {
+                ImGui::PushTextWrapPos(ImGui::GetWindowWidth() - 16.0f * s);
+                ImGui::TextColored(theme::Emerald(), "%s", pkg->errorMsg.c_str());
                 ImGui::PopTextWrapPos();
             }
         }
@@ -89,19 +98,15 @@ void RenderDesktopsTab(AppState& state, float contentHeight) {
     ImGui::BeginChild("##desktops_scroll", ImVec2(0, contentHeight), false);
 
     ImGui::SetWindowFontScale(1.28f);
-    ImGui::TextColored(theme::TextPrimary(), "Ubuntu Desktop");
+    ImGui::TextColored(theme::TextPrimary(), "Kali NetHunter Desktop");
     ImGui::SetWindowFontScale(1.0f);
-    ImGui::TextColored(theme::TextMuted(), "One full Linux desktop - runs 100%% offline after setup!");
+    ImGui::TextColored(theme::TextMuted(), "Dark XFCE4 + NetHunter Tools + Wine/DXVK in 1 zx.tar.gz!");
 
     ImGui::Dummy(ImVec2(0, 8.0f * s));
-    if (FindPkg(state, "zx-desktop-bundle") != nullptr) {
-        RenderDesktopCard(state, "##card_bundle", "zx-desktop-bundle", "ZX Ubuntu All-In-One Pack", "startxfce4", s);
-    } else {
-        RenderDesktopCard(state, "##card_ubu", "ubuntu24-xfce", "Ubuntu 24.04 LTS | XFCE4 Full", "startxfce4", s);
-    }
+    RenderDesktopCard(state, "##card_kali", "zx-kali-nethunter", "Kali Linux NetHunter (zx.tar.gz)", "startxfce4", s);
     ImGui::Dummy(ImVec2(0, 6.0f * s));
     ImGui::PushTextWrapPos(ImGui::GetContentRegionAvail().x);
-    ImGui::TextColored(theme::Emerald(), "1-time setup -> runs 100%% OFFLINE even with Airplane Mode ON! Pinch with 2 fingers to zoom in/out.");
+    ImGui::TextColored(theme::Emerald(), "Auto-detects zx.tar in /sdcard/Download or /sdcard/DeskBox/Packs! Runs 100%% OFFLINE.");
     ImGui::PopTextWrapPos();
 
     ImGui::Dummy(ImVec2(0, 12.0f * s));

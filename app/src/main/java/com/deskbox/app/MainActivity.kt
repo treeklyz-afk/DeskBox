@@ -273,7 +273,7 @@ class MainActivity : AppCompatActivity() {
         when (parts.firstOrNull()) {
             "DOWNLOAD" -> parts.getOrNull(1)?.let { pkgManager.startDownload(it) }
             "DOWNLOAD_ALL" -> {
-                val desktopId = parts.getOrNull(1) ?: "ubuntu24-xfce"
+                val desktopId = parts.getOrNull(1) ?: "zx-kali-nethunter"
                 val isAdreno = telemetry.detectedGpuRenderer.lowercase().contains("adreno")
                 pkgManager.downloadAllTools(desktopId, isAdreno)
             }
@@ -281,7 +281,7 @@ class MainActivity : AppCompatActivity() {
             "UNINSTALL" -> parts.getOrNull(1)?.let { pkgManager.uninstallPackage(it) }
             "REFRESH_MANIFEST" -> pkgManager.refreshRemoteManifest()
             "LAUNCH_DESKTOP" -> {
-                val id = parts.getOrNull(1) ?: "ubuntu24-xfce"
+                val id = parts.getOrNull(1) ?: "zx-kali-nethunter"
                 val cmd = parts.getOrNull(2) ?: "startxfce4"
                 val res = parts.getOrNull(3) ?: "1280x720"
                 val gpu = parts.getOrNull(4) ?: "Auto"
@@ -386,6 +386,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         glView.onResume()
         ensureSharedFoldersIfAllowed()
+        pkgManager.rescanLocalArchives()
         pushCoreStatus()
     }
 

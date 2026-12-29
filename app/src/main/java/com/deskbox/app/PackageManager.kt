@@ -48,16 +48,14 @@ class PackageManager(
 
     companion object {
         const val RELEASE_MANIFEST_URL =
-            "https://github.com/treeklyz-afk/DeskBox/releases/download/packs-v4/packages-manifest.json"
-        const val V3_MANIFEST_URL =
-            "https://github.com/treeklyz-afk/DeskBox/releases/download/packs-v3/packages-manifest.json"
-        const val V2_MANIFEST_URL =
-            "https://github.com/treeklyz-afk/DeskBox/releases/download/packs-v2/packages-manifest.json"
-        const val LEGACY_MANIFEST_URL =
-            "https://github.com/treeklyz-afk/DeskBox/releases/download/packs-v1/packages-manifest.json"
+            "https://github.com/treeklyz-afk/DeskBox/releases/download/kali-nethunter-v1/packages-manifest.json"
         const val FALLBACK_MANIFEST_URL =
             "https://raw.githubusercontent.com/treeklyz-afk/DeskBox/main/manifests/packages-manifest.json"
         private const val MAX_RETRIES = 3
+        private val LOCAL_ZX_NAMES = listOf(
+            "zx.tar.gz", "zx.tar", "zx.tar.xz", "zx.tgz", "zx.txz",
+            "zx-kali-nethunter.tar.gz", "zx-kali-nethunter.tar", "zx-kali-nethunter.tar.xz"
+        )
     }
 
     /**
@@ -73,13 +71,45 @@ class PackageManager(
         }.getOrNull()
     }
 
+    private fun getAutoDetectDirs(): List<File> {
+        val sd = runCatching { Environment.getExternalStorageDirectory() }.getOrNull()
+        val list = mutableListOf<File>()
+        if (sd != null) {
+            list.add(File(sd, "DeskBox/Packs"))
+            list.add(File(sd, "DeskBox"))
+            list.add(File(sd, "Download"))
+        }
+        list.add(File(context.filesDir, "downloads"))
+        return list
+    }
+
     private fun getArchiveFileForRead(pkg: PackageItem): File? {
-        val ext = if (pkg.archiveType.isNotBlank()) pkg.archiveType else "tar.xz"
+        val ext = if (pkg.archiveType.isNotBlank()) pkg.archiveType else "tar.gz"
         val shared = getSharedPacksDir()?.let { File(it, "${pkg.id}.$ext") }
         if (shared != null && shared.exists() && shared.length() > 1024L * 100L) return shared
         val internal = File(File(context.filesDir, "downloads"), "${pkg.id}.$ext")
         if (internal.exists() && internal.length() > 1024L * 100L) return internal
+
+        // Auto-detect user-downloaded zx.tar / zx.tar.gz / zx.tar.xz in phone storage
+        if (pkg.category == "desktop" || pkg.id == "zx-kali-nethunter") {
+            val minBytes = 5L * 1024L * 1024L
+            for (dir in getAutoDetectDirs()) {
+                if (!dir.exists() || !dir.isDirectory) continue
+                for (name in LOCAL_ZX_NAMES) {
+                    val candidate = File(dir, name)
+                    if (candidate.exists() && candidate.isFile && candidate.canRead() && candidate.length() >= minBytes) {
+                        return candidate
+                    }
+                }
+            }
+        }
         return null
+    }
+
+    private fun isLocalDropInArchive(file: File): Boolean {
+        val lower = file.name.lowercase()
+        val parent = file.parentFile?.name?.lowercase() ?: ""
+        return lower.startsWith("zx.") || parent == "download"
     }
 
     private fun getPartFileForWrite(pkg: PackageItem): File {
@@ -88,7 +118,7 @@ class PackageManager(
     }
 
     private fun getFinalArchiveTarget(pkg: PackageItem): File {
-        val ext = if (pkg.archiveType.isNotBlank()) pkg.archiveType else "tar.xz"
+        val ext = if (pkg.archiveType.isNotBlank()) pkg.archiveType else "tar.gz"
         val base = getSharedPacksDir() ?: File(context.filesDir, "downloads").apply { mkdirs() }
         return File(base, "${pkg.id}.$ext")
     }
@@ -141,8 +171,8 @@ class PackageManager(
 
     fun refreshRemoteManifest() {
         scope.launch {
-            onLog("[Packages] Checking manifest (works offline if already installed)...")
-            val urls = listOf(RELEASE_MANIFEST_URL, V3_MANIFEST_URL, V2_MANIFEST_URL, LEGACY_MANIFEST_URL, FALLBACK_MANIFEST_URL)
+            onLog("[Packages] Checking Kali NetHunter manifest (offline OK if installed)...")
+            val urls = listOf(RELEASE_MANIFEST_URL, FALLBACK_MANIFEST_URL)
             for (url in urls) {
                 val ok = runCatching {
                     val req = Request.Builder().url(url).build()
@@ -151,13 +181,7 @@ class PackageManager(
                         val body = resp.body?.string() ?: return@runCatching false
                         // Cache latest manifest locally for future offline boots!
                         runCatching { File(context.filesDir, "cached_manifest.json").writeText(body) }
-                        val label = when (url) {
-                            RELEASE_MANIFEST_URL -> "packs-v4"
-                            V3_MANIFEST_URL -> "packs-v3"
-                            V2_MANIFEST_URL -> "packs-v2"
-                            LEGACY_MANIFEST_URL -> "packs-v1"
-                            else -> "github"
-                        }
+                        val label = if (url == RELEASE_MANIFEST_URL) "kali-nethunter-v1" else "github"
                         parseAndApplyManifest(body, label)
                         true
                     }
@@ -172,6 +196,34 @@ class PackageManager(
                 onLog("[Packages] Offline mode active (using saved local packs)")
             }
         }
+    }
+
+    /**
+     * Re-scans /sdcard/DeskBox/Packs, /sdcard/DeskBox, and /sdcard/Download for
+     * locally downloaded zx.tar / zx.tar.gz / zx.tar.xz whenever storage permission is ready.
+     */
+    fun rescanLocalArchives() {
+        var changed = false
+        synchronized(lock) {
+            for (item in packages) {
+                if (item.status == PackageItem.STATUS_INSTALLED || activeJobs.containsKey(item.id)) continue
+                val found = getArchiveFileForRead(item)
+                if (found != null) {
+                    val mb = found.length() / (1024L * 1024L)
+                    val newMsg = "Found ${found.name} (${mb} MB) - tap Extract (0 MB data)"
+                    if (item.status != PackageItem.STATUS_PAUSED || item.errorMsg != newMsg) {
+                        item.status = PackageItem.STATUS_PAUSED
+                        item.downloadedBytes = found.length()
+                        item.totalBytes = found.length()
+                        item.progress = 0.99f
+                        item.errorMsg = newMsg
+                        changed = true
+                        onLog("[Auto-Detect] Found local ${found.name} at ${found.absolutePath}")
+                    }
+                }
+            }
+        }
+        if (changed) notifyUpdate()
     }
 
     private fun parseAndApplyManifest(rawJson: String, source: String) {
@@ -202,7 +254,7 @@ class PackageManager(
                 description = o.optString("description"),
                 version = o.optString("version"),
                 sizeMb = o.optInt("size_mb", 0),
-                archiveType = o.optString("archive_type", "tar.xz"),
+                archiveType = o.optString("archive_type", "tar.gz"),
                 sha256 = o.optString("sha256", ""),
                 url = o.optString("url"),
                 recommended = o.optBoolean("recommended", false),
@@ -213,14 +265,16 @@ class PackageManager(
             )
 
             if (!installed) {
-                // Check if the full archive is already saved on phone storage (/sdcard/DeskBox/Packs/)!
+                // Auto-detect full archive already saved on phone storage!
                 val cachedArchive = getArchiveFileForRead(item)
                 if (cachedArchive != null) {
+                    val mb = cachedArchive.length() / (1024L * 1024L)
                     item.status = PackageItem.STATUS_PAUSED
                     item.downloadedBytes = cachedArchive.length()
                     item.totalBytes = cachedArchive.length()
                     item.progress = 0.99f
-                    item.errorMsg = "Saved on phone - tap Resume to install offline"
+                    item.errorMsg = "Found ${cachedArchive.name} (${mb} MB) - tap Extract (0 MB data)"
+                    onLog("[Auto-Detect] Found local ${cachedArchive.name} (${mb} MB) at ${cachedArchive.absolutePath}")
                 } else {
                     val partFile = getPartFileForWrite(item)
                     if (partFile.exists() && partFile.length() > 0L) {
@@ -260,8 +314,7 @@ class PackageManager(
                 (it.status == PackageItem.STATUS_INSTALLED ||
                     File(context.filesDir, "${it.installSubdir}/.deskbox_installed").exists())
         }
-        installed.firstOrNull { it.id == "zx-desktop-bundle" }?.id
-            ?: installed.firstOrNull { it.id == "ubuntu24-xfce" }?.id
+        installed.firstOrNull { it.id == "zx-kali-nethunter" }?.id
             ?: installed.firstOrNull()?.id
     }
 
@@ -271,12 +324,12 @@ class PackageManager(
     }
 
     fun downloadAllTools(desktopId: String, isAdreno: Boolean) {
-        val hasBundle = synchronized(lock) { packages.any { it.id == "zx-desktop-bundle" } }
-        val orderedIds = if (hasBundle) {
-            listOf("zx-desktop-bundle")
-        } else {
-            val gpuPack = if (isAdreno) "mesa-turnip" else "virgl-universal"
-            listOf(desktopId, "wine-box64-exe", gpuPack, "dxvk-vkd3d")
+        val orderedIds = synchronized(lock) {
+            if (packages.any { it.id == "zx-kali-nethunter" }) {
+                listOf("zx-kali-nethunter")
+            } else {
+                listOf(desktopId)
+            }
         }
         scope.launch {
             onLog("[Setup] Starting full desktop resource setup...")
@@ -316,10 +369,11 @@ class PackageManager(
             runCatching { wakeLock?.acquire(20 * 60 * 1000L) }
 
             try {
-                // 1. Check if full archive is already stored on phone (/sdcard/DeskBox/Packs/) for OFFLINE install!
+                // 1. Auto-detect if zx.tar / zx.tar.gz / zx.tar.xz is already stored on phone for OFFLINE install!
                 var archiveFile = getArchiveFileForRead(pkg)
+                val isDropIn = archiveFile != null && isLocalDropInArchive(archiveFile)
                 if (archiveFile != null) {
-                    onLog("[Offline] Found saved pack on phone: ${archiveFile.absolutePath}")
+                    onLog("[Auto-Detect] Found local ${archiveFile.name} at ${archiveFile.absolutePath} (0 MB data!)")
                 } else {
                     val partFile = getPartFileForWrite(pkg)
                     var downloadedOk = false
@@ -355,8 +409,8 @@ class PackageManager(
                     onLog("[Storage] Saved permanently at ${archiveFile.absolutePath}")
                 }
 
-                // 2. SHA-256 verification
-                if (pkg.sha256.isNotBlank()) {
+                // 2. SHA-256 verification (skip deleting manually placed local zx.tar drop-ins!)
+                if (!isDropIn && pkg.sha256.isNotBlank()) {
                     updatePkg(id) {
                         it.status = PackageItem.STATUS_EXTRACTING
                         it.progress = 0.02f
@@ -369,6 +423,8 @@ class PackageManager(
                         archiveFile.delete()
                         throw IllegalStateException("Checksum mismatch! Tap Retry.")
                     }
+                } else if (isDropIn) {
+                    onLog("[Auto-Detect] Using local ${archiveFile.name} directly (skipping online checksum).")
                 }
 
                 // 3. Extract with live MB + file count progress & hardlink support
@@ -508,7 +564,11 @@ class PackageManager(
         scope.launch {
             runCatching {
                 File(context.filesDir, pkg.installSubdir).deleteRecursively()
-                getArchiveFileForRead(pkg)?.delete()
+                getArchiveFileForRead(pkg)?.let { f ->
+                    if (!f.parentFile?.name.equals("Download", ignoreCase = true)) {
+                        f.delete()
+                    }
+                }
                 getPartFileForWrite(pkg).delete()
             }
             updatePkg(id) {
@@ -552,10 +612,22 @@ class PackageManager(
 
         CountingInputStream(FileInputStream(archive)).use { counting ->
             BufferedInputStream(counting, 512 * 1024).use { bis ->
-                val decompressed = when (archiveType.lowercase()) {
-                    "tar.gz", "tgz" -> java.util.zip.GZIPInputStream(bis, 256 * 1024) // Native C libz.so — 5x-10x faster!
-                    "tar.xz", "txz" -> XZCompressorInputStream(bis, false)
-                    else -> bis
+                // Auto-detect real compression format from magic bytes (works for zx.tar, zx.tar.gz, zx.tar.xz!)
+                val magic = ByteArray(6)
+                bis.mark(6)
+                val magicLen = bis.read(magic)
+                bis.reset()
+                val isGzip = magicLen >= 2 &&
+                    magic[0] == 0x1F.toByte() && magic[1] == 0x8B.toByte()
+                val isXz = magicLen >= 6 &&
+                    magic[0] == 0xFD.toByte() && magic[1] == 0x37.toByte() &&
+                    magic[2] == 0x7A.toByte() && magic[3] == 0x58.toByte() &&
+                    magic[4] == 0x5A.toByte() && magic[5] == 0x00.toByte()
+
+                val decompressed = when {
+                    isGzip -> java.util.zip.GZIPInputStream(bis, 256 * 1024) // Native C libz.so — 5x-10x faster!
+                    isXz -> XZCompressorInputStream(bis, false)
+                    else -> bis // Uncompressed raw zx.tar!
                 }
                 TarArchiveInputStream(decompressed, 64 * 1024).use { tis ->
                     while (true) {

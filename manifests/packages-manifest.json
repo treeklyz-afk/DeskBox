@@ -2,20 +2,20 @@
   "schema_version": 1,
   "updated_at": "2026-12-29",
   "repo": "treeklyz-afk/DeskBox",
-  "release_tag": "packs-v4",
+  "release_tag": "kali-nethunter-v1",
   "packages": [
     {
-      "id": "zx-desktop-bundle",
-      "name": "ZX Ubuntu All-In-One Pack",
+      "id": "zx-kali-nethunter",
+      "name": "Kali Linux NetHunter (zx.tar.gz)",
       "category": "desktop",
-      "description": "Single fast file: Ubuntu 24.04 Dark + Firefox (Net Fixed) + Audio + Wine 11.23 + DXVK + GPU.",
-      "version": "2.4.0",
-      "size_mb": 595,
+      "description": "Complete Dark Kali NetHunter XFCE4 + Firefox (Net Fixed) + Audio + Wine 11.23 + DXVK + GPU + CLI Tools.",
+      "version": "3.0.0",
+      "size_mb": 793,
       "archive_type": "tar.gz",
-      "sha256": "fe9c0789f61f4676202bac6d9215857dd43d8c8cc76eaa94f9c431627d6d9df0",
-      "url": "https://github.com/treeklyz-afk/DeskBox/releases/download/packs-v4/zx-desktop-all-in-one.tar.gz",
+      "sha256": "54af5f87f2c78db6ec003d34455b6f0cadecae6485c7ce6945abe27b460f3106",
+      "url": "https://github.com/treeklyz-afk/DeskBox/releases/download/kali-nethunter-v1/zx.tar.gz",
       "recommended": true,
-      "install_subdir": "containers/ubuntu24-xfce",
+      "install_subdir": "containers/kali-nethunter",
       "desktop_cmd": "startxfce4"
     }
   ]

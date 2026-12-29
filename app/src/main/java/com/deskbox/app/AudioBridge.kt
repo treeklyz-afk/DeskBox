@@ -16,7 +16,7 @@ import java.net.Socket
 
 /**
  * Real low-latency audio bridge: reads 44.1 kHz 16-bit stereo PCM from PulseAudio's
- * module-simple-protocol-tcp (127.0.0.1:4712) inside Ubuntu PRoot and plays it live
+ * module-simple-protocol-tcp (127.0.0.1:4712) inside Kali NetHunter PRoot and plays it live
  * through Android AudioTrack (speakers / Bluetooth / wired headset).
  */
 class AudioBridge(private val onLog: (String) -> Unit) {

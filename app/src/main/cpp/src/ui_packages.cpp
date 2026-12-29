@@ -17,7 +17,7 @@ void RenderPackagesTab(AppState& state, float contentHeight) {
     ImGui::PushStyleColor(ImGuiCol_Button, theme::Accent());
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
     if (ImGui::Button("Download All", ImVec2(106.0f * s, 32.0f * s))) {
-        state.PushAction("DOWNLOAD_ALL|ubuntu24-xfce");
+        state.PushAction("DOWNLOAD_ALL|zx-kali-nethunter");
     }
     ImGui::PopStyleColor(2);
     ImGui::SameLine();

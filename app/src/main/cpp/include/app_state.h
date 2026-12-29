@@ -99,7 +99,7 @@ struct AppState {
     bool showBootSplash = true;
     bool setupAutoCompleted = false;
     bool userDismissedSetup = false;
-    int selectedBootPack = 0; // 0=debian12-lxqt, 1=ubuntu24-xfce
+    int selectedBootPack = 0; // 0=zx-kali-nethunter
 
     Tab activeTab = Tab::Home;
 
@@ -151,7 +151,7 @@ struct AppState {
 
     // Real staged desktop boot progress (0.0 -> 1.0)
     float bootProgress = 0.0f;
-    std::string bootStage = "Starting Ubuntu...";
+    std::string bootStage = "Starting Kali NetHunter...";
 
     // Live real Linux desktop overlay state
     float desktopToastTimer = 0.0f;

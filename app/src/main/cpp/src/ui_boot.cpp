@@ -47,11 +47,10 @@ void RenderBootSplash(AppState& state) {
 
     ImGui::Dummy(ImVec2(0, 16.0f * s));
 
-    const PackageInfo* bundle = FindPack(state, "zx-desktop-bundle");
-    const PackageInfo* fallbackUbu = FindPack(state, "ubuntu24-xfce");
-    const PackageInfo* target = bundle ? bundle : fallbackUbu;
-    const char* dlId = bundle ? "zx-desktop-bundle" : "ubuntu24-xfce";
-    const int sizeMb = target ? target->sizeMb : 520;
+    const PackageInfo* bundle = FindPack(state, "zx-kali-nethunter");
+    const char* dlId = "zx-kali-nethunter";
+    const int sizeMb = bundle ? bundle->sizeMb : 680;
+    const bool localReady = (bundle && bundle->status == 2 && bundle->errorMsg.find("Found ") != std::string::npos);
 
     const PackageInfo* activePkg = nullptr;
     for (const auto& pk : state.packages) {
@@ -60,7 +59,7 @@ void RenderBootSplash(AppState& state) {
 
     if (activePkg != nullptr) {
         if (theme::BeginCard("##boot_single_prog", 174.0f * s, true, s)) {
-            ImGui::TextColored(p.accent, activePkg->status == 1 ? "DOWNLOADING ALL-IN-ONE PACK..." : "FAST EXTRACTING (ZLIB)...");
+            ImGui::TextColored(p.accent, activePkg->status == 1 ? "DOWNLOADING KALI zx.tar.gz..." : "FAST EXTRACTING zx.tar...");
             ImGui::Separator();
             ImGui::Dummy(ImVec2(0, 6.0f * s));
             ImGui::TextColored(p.textPrimary, "%s", activePkg->name.c_str());
@@ -82,18 +81,22 @@ void RenderBootSplash(AppState& state) {
         ImGui::Dummy(ImVec2(0, 12.0f * s));
     }
 
-    // What's inside the single All-In-One pack
+    // What's inside the single Kali NetHunter zx.tar.gz bundle
     if (theme::BeginCard("##boot_allinone", 214.0f * s, activePkg == nullptr, s)) {
-        ImGui::TextColored(p.accent, "ALL-IN-ONE ZX DESKTOP BUNDLE");
+        ImGui::TextColored(p.accent, "KALI LINUX NETHUNTER (zx.tar.gz)");
         ImGui::Separator();
         ImGui::Dummy(ImVec2(0, 4.0f * s));
-        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Ubuntu 24.04 Dark XFCE4 + HD DPI");
+        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Kali Rolling Dark XFCE4 + HD DPI");
         ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Firefox ESR (Fixed Internet + Dark Mode)");
         ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Live Audio (PulseAudio + Android Speaker)");
-        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Wine 11.23 + Box64 + DXVK (.EXE Games/Apps)");
-        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Python 3, Git, Editor, Calc, 7z/Zip, Files");
+        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Wine 11.23 + Box64 + DXVK (.EXE Support)");
+        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("nmap, Python 3, Git, SQLite, SSH, 7z/Zip");
         ImGui::Dummy(ImVec2(0, 4.0f * s));
-        ImGui::TextColored(p.textMuted, "Fast .tar.gz native extract (~%d MB). Offline forever!", sizeMb);
+        if (localReady) {
+            ImGui::TextColored(p.emerald, "AUTO-DETECTED: %s", bundle->errorMsg.c_str());
+        } else {
+            ImGui::TextColored(p.textMuted, "1-File zx.tar.gz (~%d MB). Or copy zx.tar to Download!", sizeMb);
+        }
     }
     theme::EndCard();
 
@@ -101,7 +104,7 @@ void RenderBootSplash(AppState& state) {
 
     if (!state.storageGranted) {
         if (theme::BeginCard("##boot_perm", 104.0f * s, true, s)) {
-            ImGui::TextColored(p.amber, "Storage Permission Needed (for Offline Packs)");
+            ImGui::TextColored(p.amber, "Storage Permission Needed (Auto-Detect zx.tar)");
             ImGui::Dummy(ImVec2(0, 6.0f * s));
             ImGui::PushStyleColor(ImGuiCol_Button, p.amber);
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.08f, 0.05f, 0.01f, 1.0f));
@@ -116,7 +119,11 @@ void RenderBootSplash(AppState& state) {
 
     if (activePkg == nullptr) {
         char btnLabel[96];
-        std::snprintf(btnLabel, sizeof(btnLabel), "Download & Install All (%d MB)", sizeMb);
+        if (localReady) {
+            std::snprintf(btnLabel, sizeof(btnLabel), "Extract Local zx.tar (0 MB Data)");
+        } else {
+            std::snprintf(btnLabel, sizeof(btnLabel), "Download & Extract zx.tar.gz (%d MB)", sizeMb);
+        }
         if (theme::DrawGradientPillButton("##btn_dl_all_boot", btnLabel, ImVec2(w, 52.0f * s), s)) {
             state.PushAction(std::string("DOWNLOAD|") + dlId);
         }

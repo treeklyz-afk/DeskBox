@@ -123,7 +123,7 @@ class RuntimeEngine(
         activeProcess = null
         onVncDisconnect()
 
-        activeSessionName = if (resolvedId.contains("ubuntu")) "Ubuntu 24.04 | XFCE" else "Debian 12 | LXQt"
+        activeSessionName = "Kali NetHunter | XFCE4"
         isRunning = true
         acquireWakeLock()
         onSessionChanged(true, activeSessionName)
@@ -133,15 +133,15 @@ class RuntimeEngine(
         onLog("[Boot] Installed=$installed | Res=$resolution | GPU=$gpuMode | Box64=$box64Dynarec")
 
         scope.launch {
-            onBootProgress(0.10f, "Checking offline Ubuntu files...")
+            onBootProgress(0.10f, "Checking offline Kali NetHunter files...")
             val prootBin = File(context.applicationInfo.nativeLibraryDir, "libproot.so")
             val sharedDir = File(Environment.getExternalStorageDirectory(), "DeskBox").apply { mkdirs() }
             val winePackDir = packageManager.getInstallDir("wine-box64-exe")?.takeIf { it.exists() }
             val dxvkDir = packageManager.getInstallDir("dxvk-vkd3d")?.takeIf { it.exists() }
 
             if (!installed || rootfsDir == null) {
-                onBootProgress(0.0f, "Setup required")
-                onLog("[Setup Needed] All-In-One pack not installed yet.")
+                onBootProgress(0.0f, "Setup required (zx.tar.gz)")
+                onLog("[Setup Needed] Kali NetHunter zx.tar.gz not extracted yet.")
                 return@launch
             }
             if (!prootBin.exists()) {
@@ -151,11 +151,9 @@ class RuntimeEngine(
             }
 
             val realRes = if (resolution.contains("x")) resolution else "1280x720"
-            val sessionCmd = desktopCmd.ifBlank {
-                if (resolvedId.contains("debian")) "startlxqt" else "startxfce4"
-            }
+            val sessionCmd = desktopCmd.ifBlank { "startxfce4" }
 
-            onBootProgress(0.25f, "Configuring live DNS, Dark Theme & Firefox...")
+            onBootProgress(0.25f, "Configuring live DNS, Kali-Dark & Firefox...")
             ensureLinuxNetworkFiles(rootfsDir)
             applyLinuxPolishConfigs(rootfsDir)
 
@@ -166,6 +164,9 @@ class RuntimeEngine(
             }
 
             onBootProgress(0.45f, "Starting Xtigervnc HD display ($realRes)...")
+
+            val hasKaliDark = File(rootfsDir, "usr/share/themes/Kali-Dark").exists()
+            val gtkThemeEnv = if (hasKaliDark) "Kali-Dark" else "Adwaita:dark"
 
             val bootScript = buildString {
                 append("rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true; ")
@@ -182,7 +183,7 @@ class RuntimeEngine(
                 append("export MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1; ")
                 append("export MOZ_DISABLE_RDD_SANDBOX=1; ")
                 append("export MOZ_DISABLE_GMP_SANDBOX=1; ")
-                append("export GTK_THEME=Adwaita:dark; ")
+                append("export GTK_THEME=$gtkThemeEnv; ")
                 append("export PULSE_SERVER=127.0.0.1; ")
                 append("export LANG=C.UTF-8; ")
                 append("export DISPLAY=:1; ")
@@ -195,7 +196,7 @@ class RuntimeEngine(
                 append("export MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1\n")
                 append("export MOZ_DISABLE_RDD_SANDBOX=1\n")
                 append("export MOZ_DISABLE_GMP_SANDBOX=1\n")
-                append("export GTK_THEME=Adwaita:dark\n")
+                append("export GTK_THEME=$gtkThemeEnv\n")
                 append("export PULSE_SERVER=127.0.0.1\n")
                 append("export PATH=/opt/deskbox/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n")
                 append("EOF\n")
@@ -209,7 +210,7 @@ class RuntimeEngine(
                 }
                 append("VNCBIN=\$(command -v Xtigervnc || command -v Xvnc || true); ")
                 append("if [ -z \"\$VNCBIN\" ]; then ")
-                append("  echo '[Error] Xtigervnc/Xvnc missing inside rootfs. Re-install pack.'; ")
+                append("  echo '[Error] Xtigervnc/Xvnc missing inside rootfs. Re-extract zx.tar.gz.'; ")
                 append("  exit 127; ")
                 append("fi; ")
                 append("echo \"[ZX] Booting HD display \$VNCBIN :1 ($realRes)...\"; ")
@@ -221,12 +222,12 @@ class RuntimeEngine(
                 append("done; ")
                 append("command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#080D18' 2>/dev/null || true; ")
                 append("command -v xrdb >/dev/null 2>&1 && printf 'Xft.dpi: 110\\nXft.antialias: 1\\nXft.hinting: 1\\n' | xrdb -merge 2>/dev/null || true; ")
-                append("echo \"[ZX] Launching dark desktop session: $sessionCmd...\"; ")
+                append("echo \"[ZX] Launching Kali NetHunter session: $sessionCmd...\"; ")
                 append("unset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS; ")
                 append("if command -v dbus-launch >/dev/null 2>&1; then ")
-                append("  (dbus-launch --exit-with-session $sessionCmd || startxfce4 || startlxqt || openbox || xterm) & ")
+                append("  (dbus-launch --exit-with-session $sessionCmd || startxfce4 || openbox || xterm) & ")
                 append("else ")
-                append("  ($sessionCmd || startxfce4 || startlxqt || openbox || xterm) & ")
+                append("  ($sessionCmd || startxfce4 || openbox || xterm) & ")
                 append("fi; ")
                 append("echo \"[ZX] Display ready (PID \$VNC_PID). Connecting...\"; ")
                 append("wait \$VNC_PID")
@@ -243,7 +244,7 @@ class RuntimeEngine(
                 wineDir = winePackDir,
                 dxvkDir = dxvkDir
             )
-            onBootProgress(0.65f, "Booting PRoot + XFCE4 Dark Desktop...")
+            onBootProgress(0.65f, "Booting PRoot + Kali NetHunter XFCE4...")
             onLog("[PRoot] Booting $resolvedId (offline local rootfs)...")
             launchVncWatcher(5901)
             runManagedProcess(cmd, buildRuntimeEnv(rootfsDir, gpuMode, box64Dynarec, false))
@@ -252,8 +253,15 @@ class RuntimeEngine(
 
     private fun applyLinuxPolishConfigs(rootfsDir: File) {
         runCatching {
+            val hasKaliDark = File(rootfsDir, "usr/share/themes/Kali-Dark").exists()
+            val hasFlatRemix = File(rootfsDir, "usr/share/icons/Flat-Remix-Blue-Dark").exists()
+            val hasKaliWm = File(rootfsDir, "usr/share/themes/Kali-Dark/xfwm4").exists()
+            val gtkTheme = if (hasKaliDark) "Kali-Dark" else "Adwaita-dark"
+            val iconTheme = if (hasFlatRemix) "Flat-Remix-Blue-Dark" else "Adwaita"
+            val wmTheme = if (hasKaliWm) "Kali-Dark" else "Default"
+
             val gtkDir = File(rootfsDir, "root/.config/gtk-3.0").apply { mkdirs() }
-            val gtkIni = "[Settings]\ngtk-theme-name=Adwaita-dark\ngtk-icon-theme-name=Adwaita\ngtk-application-prefer-dark-theme=1\ngtk-font-name=DejaVu Sans 10\n"
+            val gtkIni = "[Settings]\ngtk-theme-name=$gtkTheme\ngtk-icon-theme-name=$iconTheme\ngtk-application-prefer-dark-theme=1\ngtk-font-name=DejaVu Sans 10\n"
             val gtkFile = File(gtkDir, "settings.ini")
             if (!gtkFile.exists() || gtkFile.readText() != gtkIni) gtkFile.writeText(gtkIni)
 
@@ -261,8 +269,8 @@ class RuntimeEngine(
             val xsetXml = """<?xml version="1.0" encoding="UTF-8"?>
 <channel name="xsettings" version="1.0">
   <property name="Net" type="empty">
-    <property name="ThemeName" type="string" value="Adwaita-dark"/>
-    <property name="IconThemeName" type="string" value="Adwaita"/>
+    <property name="ThemeName" type="string" value="$gtkTheme"/>
+    <property name="IconThemeName" type="string" value="$iconTheme"/>
   </property>
   <property name="Xft" type="empty">
     <property name="DPI" type="int" value="110"/>
@@ -275,8 +283,22 @@ class RuntimeEngine(
             val xsetFile = File(xfconfDir, "xsettings.xml")
             if (!xsetFile.exists() || xsetFile.readText() != xsetXml) xsetFile.writeText(xsetXml)
 
+            val xfwmXml = """<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfwm4" version="1.0">
+  <property name="general" type="empty">
+    <property name="theme" type="string" value="$wmTheme"/>
+    <property name="use_compositing" type="bool" value="false"/>
+    <property name="shadow_under_popup" type="bool" value="false"/>
+    <property name="shadow_under_dock" type="bool" value="false"/>
+    <property name="title_font" type="string" value="DejaVu Sans Bold 9"/>
+  </property>
+</channel>
+"""
+            val xfwmFile = File(xfconfDir, "xfwm4.xml")
+            if (!xfwmFile.exists() || xfwmFile.readText() != xfwmXml) xfwmFile.writeText(xfwmXml)
+
             val termDir = File(rootfsDir, "root/.config/xfce4/terminal").apply { mkdirs() }
-            val termRc = "[Configuration]\nColorForeground=#e6edf7\nColorBackground=#0b1020\nColorCursor=#a855f7\nColorBackgroundVary=FALSE\nFontName=DejaVu Sans Mono 11\nMiscAlwaysShowTabs=FALSE\nMiscConfirmClose=FALSE\nScrollingLines=2000\n"
+            val termRc = "[Configuration]\nColorForeground=#e6edf7\nColorBackground=#080d18\nColorCursor=#38bdf8\nColorBackgroundVary=FALSE\nFontName=DejaVu Sans Mono 11\nMiscAlwaysShowTabs=FALSE\nMiscConfirmClose=FALSE\nScrollingLines=3000\n"
             val termFile = File(termDir, "terminalrc")
             if (!termFile.exists() || termFile.readText() != termRc) termFile.writeText(termRc)
 
