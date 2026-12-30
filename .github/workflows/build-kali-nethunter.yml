@@ -54,7 +54,7 @@ jobs:
               file-roller p7zip-full unzip zip cabextract \
               librsvg2-common libgdk-pixbuf-2.0-0 libgdk-pixbuf2.0-common \
               shared-mime-info desktop-file-utils hicolor-icon-theme adwaita-icon-theme \
-              tango-icon-theme gnome-themes-extra gtk2-engines-murrine gtk2-engines-pixbuf \
+              tango-icon-theme gnome-themes-extra \
               tigervnc-standalone-server x11-xserver-utils x11-utils x11-apps \
               dbus dbus-x11 mesa-utils xterm curl wget ca-certificates nano vim tmux \
               fonts-dejavu-core fonts-liberation locales sudo procps zenity xdg-utils \
@@ -71,12 +71,12 @@ jobs:
             # 3. Dev, Scripting, Wine Helper (Winlator stack!) & Reverse Engineering Tools
             apt-get install -y --no-install-recommends \
               python3 python3-pip python3-venv python3-pil \
-              gcc g++ make git jq sqlite3 htop file xxd binutils gdb strace ltrace \
+              gcc g++ make git jq sqlite3 htop file binutils gdb strace ltrace \
               iproute2 net-tools iputils-ping dnsutils traceroute whois \
               nmap netcat-traditional socat tcpdump openssh-client openvpn
 
             # 4. Additional Kali Security & Reverse Engineering CLI Tools (non-fatal per-package)
-            for pkg in radare2 binwalk tshark nikto sqlmap dirb john hydra gobuster winetricks; do
+            for pkg in xxd radare2 binwalk tshark nikto sqlmap dirb john hydra gobuster winetricks; do
               apt-get install -y --no-install-recommends "$pkg" || echo "[WARN] Skipping optional package: $pkg"
             done
 
