@@ -97,7 +97,7 @@ void RenderModals(AppState& state) {
         ImGui::Begin("##about_modal", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
         ImGui::SetWindowFontScale(1.22f);
-        ImGui::TextColored(p.accent, "ZX Desktop OS v3.1.0");
+        ImGui::TextColored(p.accent, "ZX Desktop OS v3.1.1");
         ImGui::SetWindowFontScale(1.0f);
         ImGui::TextColored(p.emerald, "Kali NetHunter + RE + Wine | ZX Studio");
         ImGui::Separator();

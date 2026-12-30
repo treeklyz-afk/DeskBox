@@ -1,9 +1,9 @@
 # ZX Desktop OS (DeskBox) — Kali Linux NetHunter Edition
 
-**ZX Desktop OS v3.1.0** (`com.deskbox.app`, powered by **ZX Studio**) is an Android (`arm64-v8a`, no root) desktop computer environment built with **Native C++17 + Dear ImGui v1.91.5 (OpenGL ES 3.0)**, powered by **pure-NDK 16 KB aligned Box64 v0.4.4 (ARM64 Dynarec)** and **pure-NDK `termux/proot` (static `libtalloc.a`, zero `patchelf`)**, running **Kali Linux NetHunter Dark (XFCE4)** from ONE single **`zx.tar.gz`** bundle with **Wine 11.23 amd64**, **DXVK 3.2.1**, **Mesa Turnip v25.1.0-R2**, **VirGL Universal**, and **Reverse Engineering & Kali Security CLI tools** baked in.
+**ZX Desktop OS v3.1.1** (`com.deskbox.app`, powered by **ZX Studio**) is an Android (`arm64-v8a`, no root) desktop computer environment built with **Native C++17 + Dear ImGui v1.91.5 (OpenGL ES 3.0)**, powered by **pure-NDK 16 KB aligned Box64 v0.4.4 (ARM64 Dynarec)** and **pure-NDK `termux/proot` (static `libtalloc.a`, zero `patchelf`)**, running **Kali Linux NetHunter Dark (XFCE4)** from ONE single **`zx.tar.gz`** bundle with **Wine 11.23 amd64**, **DXVK 3.2.1**, **Mesa Turnip v25.1.0-R2**, **VirGL Universal**, and **Reverse Engineering & Kali Security CLI tools** baked in.
 
 ## Releases & Verified Downloads (Clean Set)
-- **App APK (`v3.1.0`):** https://github.com/treeklyz-afk/DeskBox/releases/tag/v3.1.0
+- **App APK (`v3.1.1`):** https://github.com/treeklyz-afk/DeskBox/releases/tag/v3.1.1
 - **Core Native Runtime (`core-runtime-v2` — bundled in APK):** https://github.com/treeklyz-afk/DeskBox/releases/tag/core-runtime-v2
   - `libbox64.so` (`ptitSeb/box64 v0.4.4`, ARM64 Dynarec ON, 16 KB aligned)
   - `libproot.so`, `libproot_loader.so` (`termux/proot v5.1.107.106` compiled directly with NDK r26d + static `libtalloc.a`, `NEEDED: [libdl.so, libc.so]` only)
