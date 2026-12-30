@@ -6,7 +6,7 @@ on:
       release_tag:
         description: "GitHub Release tag for Kali NetHunter bundle"
         required: true
-        default: "kali-nethunter-v1"
+        default: "kali-nethunter-v2"
 
 permissions:
   contents: write
@@ -36,7 +36,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pigz jq curl dpkg python3 xz-utils
 
-      - name: Build Official Kali Linux NetHunter ARM64 Rootfs
+      - name: Build Official Kali Linux NetHunter ARM64 Rootfs (Full GUI + Icons + RE/Security Tools)
         run: |
           set -euo pipefail
           mkdir -p /tmp/kali_out /tmp/dl packs
@@ -45,40 +45,125 @@ jobs:
             set -euo pipefail
             export DEBIAN_FRONTEND=noninteractive
             apt-get update
+
+            # 1. Core XFCE4 Desktop + ALL SVG/PNG/Mime/Icon Loaders (fixes missing icons & black xfdesktop!)
             apt-get install -y --no-install-recommends \
-              xfce4 xfce4-terminal thunar thunar-archive-plugin \
-              xfce4-taskmanager xfce4-screenshooter mousepad ristretto galculator \
-              file-roller p7zip-full unzip zip \
-              tigervnc-standalone-server x11-xserver-utils x11-utils \
-              dbus-x11 mesa-utils xterm curl wget ca-certificates nano \
-              python3 python3-pip git htop net-tools iputils-ping \
-              dnsutils traceroute whois nmap tcpdump sqlite3 jq openssh-client \
+              xfce4 xfce4-panel xfwm4 xfdesktop4 xfce4-session xfce4-settings \
+              xfce4-terminal xfce4-whiskermenu-plugin xfce4-taskmanager xfce4-screenshooter \
+              thunar thunar-archive-plugin mousepad ristretto galculator \
+              file-roller p7zip-full unzip zip cabextract \
+              librsvg2-common libgdk-pixbuf-2.0-0 libgdk-pixbuf2.0-common \
+              shared-mime-info desktop-file-utils hicolor-icon-theme adwaita-icon-theme \
+              tango-icon-theme gnome-themes-extra gtk2-engines-murrine gtk2-engines-pixbuf \
+              tigervnc-standalone-server x11-xserver-utils x11-utils x11-apps \
+              dbus dbus-x11 mesa-utils xterm curl wget ca-certificates nano vim tmux \
               fonts-dejavu-core fonts-liberation locales sudo procps zenity xdg-utils \
               pulseaudio pulseaudio-utils alsa-utils libasound2-plugins \
-              adwaita-icon-theme wmctrl xdotool firefox-esr
+              wmctrl xdotool firefox-esr
 
-            # Authentic Kali Linux NetHunter Dark theme, icons & wallpaper (non-fatal fallback)
+            # gdk-pixbuf binary helper name varies across Debian/Kali releases
+            apt-get install -y --no-install-recommends libgdk-pixbuf2.0-bin || apt-get install -y --no-install-recommends gdk-pixbuf2.0-bin || true
+
+            # 2. Authentic Kali Linux NetHunter Dark Theme, Icons & Wallpaper
             apt-get install -y --no-install-recommends kali-themes kali-defaults kali-menu || true
-            apt-get install -y --no-install-recommends kali-wallpapers-community || apt-get install -y --no-install-recommends kali-wallpapers-legacy || true
-            apt-get install -y --no-install-recommends gnome-themes-extra || true
+            apt-get install -y --no-install-recommends kali-wallpapers-2026 || apt-get install -y --no-install-recommends kali-wallpapers-community || apt-get install -y --no-install-recommends kali-wallpapers-legacy || true
+
+            # 3. Dev, Scripting, Wine Helper (Winlator stack!) & Reverse Engineering Tools
+            apt-get install -y --no-install-recommends \
+              python3 python3-pip python3-venv python3-pil \
+              gcc g++ make git jq sqlite3 htop file xxd binutils gdb strace ltrace \
+              iproute2 net-tools iputils-ping dnsutils traceroute whois \
+              nmap netcat-traditional socat tcpdump openssh-client openvpn
+
+            # 4. Additional Kali Security & Reverse Engineering CLI Tools (non-fatal per-package)
+            for pkg in radare2 binwalk tshark nikto sqlmap dirb john hydra gobuster winetricks; do
+              apt-get install -y --no-install-recommends "$pkg" || echo "[WARN] Skipping optional package: $pkg"
+            done
 
             apt-get clean
             rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
+            # 5. Disable broken gdk-pixbuf glycin bwrap sandbox inside PRoot & refresh ALL caches!
+            #    (Kali 2026 gdk-pixbuf 2.44 uses glycin+bwrap which crashes under PRoot -> invisible icons!)
+            export GLYCIN_DISABLE_SANDBOX=i-know-the-risks
+            for loader_bin in $(find /usr/lib -name "gdk-pixbuf-query-loaders" 2>/dev/null || true); do
+              "$loader_bin" --update-cache || true
+            done
+            # Ensure SVG loader is registered and remove glycin bwrap override if librsvg traditional loader exists
+            for cache_file in $(find /usr/lib -path "*gdk-pixbuf*loaders.cache" 2>/dev/null || true); do
+              echo "=== gdk-pixbuf cache: $cache_file ==="
+              if grep -q "libpixbufloader-svg" "$cache_file" 2>/dev/null; then
+                echo "[OK] Traditional in-process SVG loader registered!"
+              else
+                echo "[WARN] Traditional SVG loader missing; relying on GLYCIN_DISABLE_SANDBOX"
+              fi
+              head -n 30 "$cache_file" || true
+            done
+            # Wrap /usr/bin/bwrap fallback check? No — keep /usr/bin/bwrap intact and export env everywhere.
+            update-mime-database /usr/share/mime 2>/dev/null || true
+            update-desktop-database /usr/share/applications 2>/dev/null || true
+            for icdir in /usr/share/icons/*; do
+              [ -f "$icdir/index.theme" ] && gtk-update-icon-cache -f -t "$icdir" 2>/dev/null || true
+            done
+
+            # 6. Prepare directories & crisp Kali Dark wallpaper PNG
             mkdir -p /root/Shared_SDCard /root/Desktop /opt/deskbox/bin /opt/wine /opt/dxvk /opt/drivers/virgl /opt/drivers/turnip /tmp/.X11-unix /run/dbus
-            mkdir -p /root/.config/gtk-3.0 /root/.config/xfce4/xfconf/xfce-perchannel-xml /root/.config/xfce4/terminal /root/.config/pulse /root/.mozilla/firefox/zxdefault.default-esr
+            mkdir -p /root/.config/gtk-3.0 /root/.config/xfce4/xfconf/xfce-perchannel-xml /root/.config/xfce4/terminal /root/.config/xfce4/panel /root/.config/pulse /root/.config/autostart /root/.mozilla/firefox/zxdefault.default-esr /usr/share/backgrounds/zx
             chmod 1777 /tmp /tmp/.X11-unix
 
-            printf "hosts: files dns\nnetworks: files\npasswd: files\ngroup: files\nshadow: files\n" > /etc/nsswitch.conf
-            printf "127.0.0.1 localhost kali\n::1 localhost ip6-localhost ip6-loopback\n" > /etc/hosts
-            printf "options timeout:2 attempts:2 single-request-reopen\nnameserver 8.8.8.8\nnameserver 1.1.1.1\nnameserver 9.9.9.9\n" > /etc/resolv.conf
-            echo "kali-nethunter" > /etc/hostname
+            # Pick real Kali wallpaper PNG/JPG if present, else generate crisp 1280x720 dark Kali NetHunter PNG!
+            WALLPAPER_PATH="$(find /usr/share/backgrounds/kali* /usr/share/backgrounds -type f \( -name "*16x9.png" -o -name "*kali*.png" -o -name "*kali*.jpg" \) 2>/dev/null | head -n1 || true)"
+            if [ -z "$WALLPAPER_PATH" ] || [ ! -f "$WALLPAPER_PATH" ]; then
+              WALLPAPER_PATH="/usr/share/backgrounds/zx/kali-dark-default.png"
+            fi
+            python3 - << "PY"
+          from PIL import Image, ImageDraw
+          w, h = 1280, 720
+          img = Image.new("RGB", (w, h), (8, 13, 24))
+          d = ImageDraw.Draw(img)
+          for y in range(h):
+              t = y / float(h)
+              r = int(6 + 10 * t)
+              g = int(12 + 24 * t * (1.0 - t) * 2.2)
+              b = int(26 + 48 * t)
+              d.line([(0, y), (w, y)], fill=(r, g, b))
+          # Subtle cyber grid lines
+          for x in range(0, w, 64):
+              d.line([(x, 0), (x, h)], fill=(18, 34, 58), width=1)
+          for y in range(0, h, 64):
+              d.line([(0, y), (w, y)], fill=(18, 34, 58), width=1)
+          # Soft cyan center halo
+          for rad in range(260, 20, -16):
+              alpha = int((260 - rad) / 14)
+              d.ellipse([w//2 - rad, h//2 - rad, w//2 + rad, h//2 + rad], outline=(20, 90 + alpha*4, 145 + alpha*4), width=2)
+          img.save("/usr/share/backgrounds/zx/kali-dark-default.png", "PNG")
+          PY
+            # Always keep verified fast-loading PNG as fallback & default if Kali wallpaper is huge or SVG
+            FINAL_WP="/usr/share/backgrounds/zx/kali-dark-default.png"
+            if [ -n "$WALLPAPER_PATH" ] && [ -f "$WALLPAPER_PATH" ]; then
+              if echo "$WALLPAPER_PATH" | grep -qiE "\.(png|jpg|jpeg)$"; then
+                SZ=$(stat -c%s "$WALLPAPER_PATH" 2>/dev/null || echo 9999999)
+                if [ "$SZ" -lt 2500000 ]; then
+                  FINAL_WP="$WALLPAPER_PATH"
+                fi
+              fi
+            fi
+            echo "Selected desktop wallpaper: $FINAL_WP"
+            echo "$FINAL_WP" > /etc/zx-wallpaper-path
 
-            # Pick Kali-Dark if installed, else Adwaita-dark
+            # 7. Theme selection (prefer Kali-Dark + Flat-Remix-Blue-Dark when present)
             GTK_THEME_NAME="Adwaita-dark"
             [ -d /usr/share/themes/Kali-Dark ] && GTK_THEME_NAME="Kali-Dark"
+            WM_THEME_NAME="Default"
+            [ -d /usr/share/themes/Kali-Dark/xfwm4 ] && WM_THEME_NAME="Kali-Dark"
             ICON_THEME_NAME="Adwaita"
-            [ -d /usr/share/icons/Flat-Remix-Blue-Dark ] && ICON_THEME_NAME="Flat-Remix-Blue-Dark"
+            if [ -d /usr/share/icons/Flat-Remix-Blue-Dark ] && [ -f /usr/share/icons/Flat-Remix-Blue-Dark/index.theme ]; then
+              ICON_THEME_NAME="Flat-Remix-Blue-Dark"
+            elif [ -d /usr/share/icons/Adwaita ]; then
+              ICON_THEME_NAME="Adwaita"
+            elif [ -d /usr/share/icons/Tango ]; then
+              ICON_THEME_NAME="Tango"
+            fi
 
             cat > /root/.config/gtk-3.0/settings.ini << EOF
           [Settings]
@@ -96,7 +181,7 @@ jobs:
               <property name="IconThemeName" type="string" value="${ICON_THEME_NAME}"/>
             </property>
             <property name="Xft" type="empty">
-              <property name="DPI" type="int" value="110"/>
+              <property name="DPI" type="int" value="108"/>
               <property name="Antialias" type="int" value="1"/>
               <property name="Hinting" type="int" value="1"/>
               <property name="RGBA" type="string" value="rgb"/>
@@ -104,8 +189,6 @@ jobs:
           </channel>
           EOF
 
-            WM_THEME_NAME="Default"
-            [ -d /usr/share/themes/Kali-Dark/xfwm4 ] && WM_THEME_NAME="Kali-Dark"
             cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml << EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <channel name="xfwm4" version="1.0">
@@ -118,6 +201,136 @@ jobs:
             </property>
           </channel>
           EOF
+
+            cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml << EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfce4-desktop" version="1.0">
+            <property name="backdrop" type="empty">
+              <property name="screen0" type="empty">
+                <property name="monitorscreen" type="empty">
+                  <property name="workspace0" type="empty">
+                    <property name="color-style" type="int" value="0"/>
+                    <property name="image-style" type="int" value="5"/>
+                    <property name="last-image" type="string" value="${FINAL_WP}"/>
+                    <property name="rgba1" type="array">
+                      <value type="double" value="0.031"/>
+                      <value type="double" value="0.051"/>
+                      <value type="double" value="0.094"/>
+                      <value type="double" value="1.0"/>
+                    </property>
+                  </property>
+                </property>
+                <property name="monitorVNC-0" type="empty">
+                  <property name="workspace0" type="empty">
+                    <property name="color-style" type="int" value="0"/>
+                    <property name="image-style" type="int" value="5"/>
+                    <property name="last-image" type="string" value="${FINAL_WP}"/>
+                  </property>
+                </property>
+                <property name="monitor0" type="empty">
+                  <property name="workspace0" type="empty">
+                    <property name="color-style" type="int" value="0"/>
+                    <property name="image-style" type="int" value="5"/>
+                    <property name="last-image" type="string" value="${FINAL_WP}"/>
+                  </property>
+                </property>
+              </property>
+            </property>
+            <property name="desktop-icons" type="empty">
+              <property name="style" type="int" value="2"/>
+              <property name="icon-size" type="uint" value="44"/>
+              <property name="single-click" type="bool" value="false"/>
+            </property>
+          </channel>
+          EOF
+
+            # Clean fast top panel (Applications menu, window list, pager, clock — zero bloat!)
+            cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml << "EOF"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfce4-panel" version="1.0">
+            <property name="configver" type="int" value="2"/>
+            <property name="panels" type="array">
+              <value type="int" value="1"/>
+              <property name="dark-mode" type="bool" value="true"/>
+              <property name="panel-1" type="empty">
+                <property name="position" type="string" value="p=6;x=0;y=0"/>
+                <property name="length" type="uint" value="100"/>
+                <property name="position-locked" type="bool" value="true"/>
+                <property name="icon-size" type="uint" value="20"/>
+                <property name="size" type="uint" value="32"/>
+                <property name="plugin-ids" type="array">
+                  <value type="int" value="1"/>
+                  <value type="int" value="2"/>
+                  <value type="int" value="3"/>
+                  <value type="int" value="4"/>
+                  <value type="int" value="5"/>
+                  <value type="int" value="6"/>
+                  <value type="int" value="7"/>
+                </property>
+              </property>
+            </property>
+            <property name="plugins" type="empty">
+              <property name="plugin-1" type="string" value="applicationsmenu">
+                <property name="button-title" type="string" value=" Kali "/>
+                <property name="show-button-title" type="bool" value="true"/>
+              </property>
+              <property name="plugin-2" type="string" value="launcher">
+                <property name="items" type="array">
+                  <value type="string" value="zx-panel-term.desktop"/>
+                </property>
+              </property>
+              <property name="plugin-3" type="string" value="launcher">
+                <property name="items" type="array">
+                  <value type="string" value="zx-panel-browser.desktop"/>
+                </property>
+              </property>
+              <property name="plugin-4" type="string" value="launcher">
+                <property name="items" type="array">
+                  <value type="string" value="zx-panel-files.desktop"/>
+                </property>
+              </property>
+              <property name="plugin-5" type="string" value="tasklist">
+                <property name="grouping" type="uint" value="1"/>
+                <property name="show-handle" type="bool" value="false"/>
+              </property>
+              <property name="plugin-6" type="string" value="separator">
+                <property name="expand" type="bool" value="true"/>
+                <property name="style" type="uint" value="0"/>
+              </property>
+              <property name="plugin-7" type="string" value="clock">
+                <property name="digital-time-format" type="string" value="%H:%M"/>
+              </property>
+            </property>
+          </channel>
+          EOF
+
+            mkdir -p /root/.config/xfce4/panel/launcher-2 /root/.config/xfce4/panel/launcher-3 /root/.config/xfce4/panel/launcher-4
+            cat > /root/.config/xfce4/panel/launcher-2/zx-panel-term.desktop << "EOF"
+          [Desktop Entry]
+          Name=Terminal
+          Exec=xfce4-terminal
+          Icon=utilities-terminal
+          Type=Application
+          EOF
+            cat > /root/.config/xfce4/panel/launcher-3/zx-panel-browser.desktop << "EOF"
+          [Desktop Entry]
+          Name=Firefox
+          Exec=/usr/local/bin/zx-browser
+          Icon=firefox-esr
+          Type=Application
+          EOF
+            cat > /root/.config/xfce4/panel/launcher-4/zx-panel-files.desktop << "EOF"
+          [Desktop Entry]
+          Name=Files
+          Exec=thunar
+          Icon=system-file-manager
+          Type=Application
+          EOF
+
+            # Hide slow/useless background daemons from autostart for 2-second desktop boot!
+            for svc in blueman xfce4-power-manager light-locker nm-applet gnome-keyring-pkcs11 gnome-keyring-secrets gnome-keyring-ssh at-spi-dbus-bus print-applet pulseaudio xiccd; do
+              printf "[Desktop Entry]\nHidden=true\n" > "/root/.config/autostart/${svc}.desktop"
+            done
 
             cat > /root/.config/xfce4/terminal/terminalrc << "EOF"
           [Configuration]
@@ -138,7 +351,7 @@ jobs:
           load-module module-native-protocol-tcp auth-anonymous=1 listen=127.0.0.1 port=4713
           EOF
 
-            # Singleton fast dark Firefox ESR with full PRoot networking fixes
+            # Singleton fast dark Firefox ESR with full PRoot networking & glycin fix
             cat > /root/.mozilla/firefox/zxdefault.default-esr/user.js << "UJ"
           user_pref("network.process.enabled", false);
           user_pref("security.sandbox.socket.process.level", 0);
@@ -183,6 +396,8 @@ jobs:
             cat > /usr/local/bin/zx-browser << "EOF"
           #!/bin/sh
           export DISPLAY="${DISPLAY:-:1}"
+          export GLYCIN_DISABLE_SANDBOX=i-know-the-risks
+          export GSK_RENDERER=cairo
           export MOZ_DISABLE_CONTENT_SANDBOX=1
           export MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
           export MOZ_DISABLE_RDD_SANDBOX=1
@@ -198,12 +413,12 @@ jobs:
           EOF
             chmod +x /usr/local/bin/zx-browser
 
-            # Real .EXE runner (double-click any .exe inside Thunar!)
+            # Real Winlator-style Wine 11.23 + Box64 + DXVK .EXE runner (software + reverse engineering!)
             cat > /usr/local/bin/zx-run-exe << "EOF"
           #!/bin/sh
           EXE="$1"
           if [ -z "$EXE" ]; then
-            EXE="$(zenity --file-selection --title="Select Windows .EXE file" --file-filter="*.exe *.EXE" 2>/dev/null || true)"
+            EXE="$(zenity --file-selection --title="Select Windows .EXE / .MSI file" --file-filter="*.exe *.EXE *.msi *.MSI" 2>/dev/null || true)"
           fi
           [ -z "$EXE" ] && exit 0
           WINEBIN=""
@@ -215,12 +430,17 @@ jobs:
             exit 1
           fi
           export WINEPREFIX=/root/.wine
+          export WINEARCH=win64
           export BOX64_DYNAREC=1
           export BOX64_NOBANNER=1
+          export WINEDEBUG=-all
           export PULSE_SERVER=127.0.0.1
           export DISPLAY="${DISPLAY:-:1}"
           mkdir -p "$WINEPREFIX"
-          exec /opt/deskbox/bin/libbox64.so "$WINEBIN" "$EXE"
+          case "$EXE" in
+            *.msi|*.MSI) exec /opt/deskbox/bin/libbox64.so "$WINEBIN" msiexec /i "$EXE" ;;
+            *) exec /opt/deskbox/bin/libbox64.so "$WINEBIN" "$EXE" ;;
+          esac
           EOF
             chmod +x /usr/local/bin/zx-run-exe
 
@@ -230,14 +450,15 @@ jobs:
           Exec=/usr/local/bin/zx-run-exe %f
           Type=Application
           Terminal=false
-          Icon=applications-system
-          MimeType=application/x-msdownload;application/x-ms-dos-executable;application/x-wine-extension-msp;
+          Icon=system-run
+          MimeType=application/x-msdownload;application/x-ms-dos-executable;application/x-wine-extension-msp;application/x-msi;
           Categories=System;Utility;
           EOF
             update-desktop-database /usr/share/applications 2>/dev/null || true
             xdg-mime default zx-wine.desktop application/x-msdownload 2>/dev/null || true
 
-            # NetHunter Desktop shortcuts
+            # Crisp Desktop shortcuts (reliable standard XDG icon names!)
+            rm -f /root/Desktop/*.desktop
             cat > /root/Desktop/Kali_Terminal.desktop << "EOF"
           [Desktop Entry]
           Name=Kali Terminal
@@ -245,14 +466,14 @@ jobs:
           Icon=utilities-terminal
           Type=Application
           EOF
-            cat > /root/Desktop/Web_Browser.desktop << "EOF"
+            cat > /root/Desktop/Firefox.desktop << "EOF"
           [Desktop Entry]
-          Name=Firefox Browser
+          Name=Firefox
           Exec=/usr/local/bin/zx-browser
           Icon=firefox-esr
           Type=Application
           EOF
-            cat > /root/Desktop/Shared_SDCard.desktop << "EOF"
+            cat > /root/Desktop/Phone_Storage.desktop << "EOF"
           [Desktop Entry]
           Name=Phone Storage
           Exec=thunar /root/Shared_SDCard
@@ -261,12 +482,33 @@ jobs:
           EOF
             cat > /root/Desktop/Run_EXE.desktop << "EOF"
           [Desktop Entry]
-          Name=Run Windows .EXE
+          Name=Winlator EXE
           Exec=/usr/local/bin/zx-run-exe
-          Icon=applications-system
+          Icon=system-run
           Type=Application
           EOF
-            cat > /root/Desktop/TaskManager.desktop << "EOF"
+            cat > /usr/local/bin/zx-re-tools << "EOF"
+          #!/bin/sh
+          echo "=== ZX Kali NetHunter & Reverse Engineering Tools ==="
+          for t in radare2 gdb objdump readelf strings strace ltrace binwalk nmap nc socat tshark sqlmap nikto john hydra gobuster dirb python3 gcc make git winetricks; do
+            if command -v "$t" >/dev/null 2>&1; then
+              echo "[OK] $t"
+            fi
+          done
+          echo "====================================================="
+          echo "Tip: Double-click any .exe/.msi file or tap Winlator EXE to run Windows software!"
+          echo ""
+          exec bash
+          EOF
+            chmod +x /usr/local/bin/zx-re-tools
+            cat > /root/Desktop/RE_Tools.desktop << "EOF"
+          [Desktop Entry]
+          Name=RE Tools
+          Exec=xfce4-terminal -e /usr/local/bin/zx-re-tools
+          Icon=applications-development
+          Type=Application
+          EOF
+            cat > /root/Desktop/Task_Manager.desktop << "EOF"
           [Desktop Entry]
           Name=Task Manager
           Exec=xfce4-taskmanager
@@ -275,19 +517,24 @@ jobs:
           EOF
             chmod +x /root/Desktop/*.desktop
 
+            # Fast clean startup script with glycin & Cairo fixes
             cat > /root/.xstartup << "EOF"
           #!/bin/sh
           unset SESSION_MANAGER
           unset DBUS_SESSION_BUS_ADDRESS
           export XDG_RUNTIME_DIR=/tmp/runtime-root
+          export GLYCIN_DISABLE_SANDBOX=i-know-the-risks
+          export GSK_RENDERER=cairo
+          export GDK_BACKEND=x11
           export QT_X11_NO_MITSHM=1
           export NO_AT_BRIDGE=1
+          export DISABLE_AT_SPI=1
           export MOZ_DISABLE_CONTENT_SANDBOX=1
           export MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
           export PULSE_SERVER=127.0.0.1
           mkdir -p "$XDG_RUNTIME_DIR"
           chmod 700 "$XDG_RUNTIME_DIR"
-          exec dbus-launch --exit-with-session startxfce4
+          exec dbus-run-session -- startxfce4
           EOF
             chmod +x /root/.xstartup
           '
@@ -356,8 +603,8 @@ jobs:
                       "id": "zx-kali-nethunter",
                       "name": "Kali Linux NetHunter (zx.tar.gz)",
                       "category": "desktop",
-                      "description": "Complete Dark Kali NetHunter XFCE4 + Firefox (Net Fixed) + Audio + Wine 11.23 + DXVK + GPU + CLI Tools.",
-                      "version": "3.0.0",
+                      "description": "Fixed Kali Dark XFCE4 + Icons/Wallpaper + RE/Kali Tools + Firefox (Net Fixed) + Audio + Wine 11.23 + DXVK.",
+                      "version": "3.1.0",
                       "size_mb": size_mb,
                       "archive_type": "tar.gz",
                       "sha256": h.hexdigest(),
@@ -380,5 +627,5 @@ jobs:
           TAG="${{ inputs.release_tag }}"
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --title "ZX Kali Linux NetHunter Pack ($TAG)" \
-              --notes "Complete offline-ready ARM64 Kali Linux NetHunter Dark Desktop (zx.tar.gz) — includes XFCE4, Kali-Dark theme, Firefox ESR (PRoot networking fixed), PulseAudio, Wine 11.23, DXVK 3.2.1, VirGL, Turnip, and NetHunter CLI tools."
+              --notes "Fixed ARM64 Kali Linux NetHunter Dark Desktop (zx.tar.gz): librsvg2-common + glycin PRoot fix (crisp icons/panel/wallpaper), full Kali + RE tools (radare2, gdb, binwalk, nmap, tshark, sqlmap, nikto, john, hydra), Firefox ESR (net fixed), PulseAudio, Wine 11.23 + DXVK 3.2.1 + Turnip + VirGL."
           gh release upload "$TAG" packs/* --clobber
