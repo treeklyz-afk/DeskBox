@@ -1,0 +1,519 @@
+name: Build Slim Kali NetHunter Lite Bundle (zx-lite.tar.gz)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "GitHub Release tag for slim Kali Lite bundle"
+        required: true
+        default: "kali-lite-v1"
+
+permissions:
+  contents: write
+
+jobs:
+  build-kali-lite:
+    name: Build Slim Kali Lite ARM64 (for bundled APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free extra runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost 2>/dev/null || true
+          df -h
+
+      - name: Set up QEMU (arm64 emulation on x86_64 runner)
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Install packing tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pigz jq curl dpkg python3 xz-utils
+
+      - name: Build Slim Kali Linux NetHunter Lite ARM64 (Fast Boot + Crisp Icons + Firefox + Tiny Footprint)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/kali_lite /tmp/dl packs
+          docker rm -f kali-lite-build 2>/dev/null || true
+          docker run --name kali-lite-build --platform linux/arm64 kalilinux/kali-rolling bash -c '
+            set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+
+            # Slim, complete, fast-booting XFCE4 Kali Dark + ALL SVG/PNG icon loaders (fixes black screen!)
+            apt-get install -y --no-install-recommends \
+              xfce4-panel xfwm4 xfdesktop4 xfce4-session xfce4-settings \
+              xfce4-terminal xfce4-taskmanager thunar mousepad \
+              librsvg2-common libgdk-pixbuf-2.0-0 libgdk-pixbuf2.0-common \
+              shared-mime-info desktop-file-utils hicolor-icon-theme adwaita-icon-theme \
+              tango-icon-theme gnome-themes-extra \
+              tigervnc-standalone-server x11-xserver-utils x11-utils \
+              dbus dbus-x11 xterm curl wget ca-certificates nano \
+              fonts-dejavu-core locales sudo procps zenity xdg-utils \
+              pulseaudio pulseaudio-utils alsa-utils libasound2-plugins \
+              wmctrl xdotool unzip p7zip-full \
+              python3 python3-pil binutils file jq nmap netcat-traditional openssh-client \
+              firefox-esr
+
+            apt-get install -y --no-install-recommends libgdk-pixbuf2.0-bin || apt-get install -y --no-install-recommends gdk-pixbuf2.0-bin || true
+            apt-get install -y --no-install-recommends kali-themes kali-defaults kali-menu || true
+
+            # Strip bloat so phone storage stays tiny (~1.0-1.3 GB total with APK!)
+            apt-get clean
+            rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* \
+              /usr/share/doc/* /usr/share/man/* /usr/share/info/* \
+              /usr/share/lintian/* /usr/share/backgrounds/kali* \
+              /usr/share/icons/Flat-Remix-*/apps/scalable/*.bak 2>/dev/null || true
+            # Keep only English/C locales
+            find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name "en*" -exec rm -rf {} + 2>/dev/null || true
+
+            # Refresh pixbuf/SVG/MIME/icon caches (critical for Kali-Dark icons!)
+            export GLYCIN_DISABLE_SANDBOX=i-know-the-risks
+            for loader_bin in $(find /usr/lib -name "gdk-pixbuf-query-loaders" 2>/dev/null || true); do
+              "$loader_bin" --update-cache || true
+            done
+            update-mime-database /usr/share/mime 2>/dev/null || true
+            update-desktop-database /usr/share/applications 2>/dev/null || true
+            for icdir in /usr/share/icons/*; do
+              [ -f "$icdir/index.theme" ] && gtk-update-icon-cache -f -t "$icdir" 2>/dev/null || true
+            done
+
+            mkdir -p /root/Shared_SDCard /root/Desktop /opt/deskbox/bin /opt/wine /opt/dxvk /opt/drivers/virgl /opt/drivers/turnip /tmp/.X11-unix /run/dbus
+            mkdir -p /root/.config/gtk-3.0 /root/.config/xfce4/xfconf/xfce-perchannel-xml /root/.config/xfce4/terminal /root/.config/xfce4/panel /root/.config/pulse /root/.config/autostart /root/.mozilla/firefox/zxdefault.default-esr /usr/share/backgrounds/zx
+            chmod 1777 /tmp /tmp/.X11-unix
+
+            # Generate super crisp lightweight (20 KB) Kali Dark wallpaper PNG
+            python3 - << "PY"
+          from PIL import Image, ImageDraw
+          w, h = 1280, 720
+          img = Image.new("RGB", (w, h), (8, 13, 24))
+          d = ImageDraw.Draw(img)
+          for y in range(h):
+              t = y / float(h)
+              r = int(6 + 10 * t)
+              g = int(14 + 26 * t * (1.0 - t) * 2.2)
+              b = int(28 + 46 * t)
+              d.line([(0, y), (w, y)], fill=(r, g, b))
+          for x in range(0, w, 64):
+              d.line([(x, 0), (x, h)], fill=(18, 36, 62), width=1)
+          for y in range(0, h, 64):
+              d.line([(0, y), (w, y)], fill=(18, 36, 62), width=1)
+          for rad in range(250, 24, -18):
+              a = int((250 - rad) / 16)
+              d.ellipse([w//2 - rad, h//2 - rad, w//2 + rad, h//2 + rad], outline=(24, 96 + a*4, 152 + a*4), width=2)
+          img.save("/usr/share/backgrounds/zx/kali-dark-default.png", "PNG", optimize=True)
+          PY
+            echo "/usr/share/backgrounds/zx/kali-dark-default.png" > /etc/zx-wallpaper-path
+
+            GTK_THEME_NAME="Adwaita-dark"
+            [ -d /usr/share/themes/Kali-Dark ] && GTK_THEME_NAME="Kali-Dark"
+            WM_THEME_NAME="Default"
+            [ -d /usr/share/themes/Kali-Dark/xfwm4 ] && WM_THEME_NAME="Kali-Dark"
+            ICON_THEME_NAME="Adwaita"
+            if [ -f /usr/share/icons/Flat-Remix-Blue-Dark/index.theme ]; then
+              ICON_THEME_NAME="Flat-Remix-Blue-Dark"
+            elif [ -f /usr/share/icons/Tango/index.theme ]; then
+              ICON_THEME_NAME="Tango"
+            fi
+
+            cat > /root/.config/gtk-3.0/settings.ini << EOF
+          [Settings]
+          gtk-theme-name=${GTK_THEME_NAME}
+          gtk-icon-theme-name=${ICON_THEME_NAME}
+          gtk-application-prefer-dark-theme=1
+          gtk-font-name=DejaVu Sans 10
+          EOF
+
+            cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml << EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xsettings" version="1.0">
+            <property name="Net" type="empty">
+              <property name="ThemeName" type="string" value="${GTK_THEME_NAME}"/>
+              <property name="IconThemeName" type="string" value="${ICON_THEME_NAME}"/>
+            </property>
+            <property name="Xft" type="empty">
+              <property name="DPI" type="int" value="108"/>
+              <property name="Antialias" type="int" value="1"/>
+              <property name="Hinting" type="int" value="1"/>
+              <property name="RGBA" type="string" value="rgb"/>
+            </property>
+          </channel>
+          EOF
+
+            cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml << EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfwm4" version="1.0">
+            <property name="general" type="empty">
+              <property name="theme" type="string" value="${WM_THEME_NAME}"/>
+              <property name="use_compositing" type="bool" value="false"/>
+              <property name="shadow_under_popup" type="bool" value="false"/>
+              <property name="shadow_under_dock" type="bool" value="false"/>
+              <property name="title_font" type="string" value="DejaVu Sans Bold 9"/>
+            </property>
+          </channel>
+          EOF
+
+            cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml << "EOF"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfce4-desktop" version="1.0">
+            <property name="backdrop" type="empty">
+              <property name="screen0" type="empty">
+                <property name="monitorscreen" type="empty">
+                  <property name="workspace0" type="empty">
+                    <property name="color-style" type="int" value="0"/>
+                    <property name="image-style" type="int" value="5"/>
+                    <property name="last-image" type="string" value="/usr/share/backgrounds/zx/kali-dark-default.png"/>
+                  </property>
+                </property>
+                <property name="monitorVNC-0" type="empty">
+                  <property name="workspace0" type="empty">
+                    <property name="color-style" type="int" value="0"/>
+                    <property name="image-style" type="int" value="5"/>
+                    <property name="last-image" type="string" value="/usr/share/backgrounds/zx/kali-dark-default.png"/>
+                  </property>
+                </property>
+                <property name="monitor0" type="empty">
+                  <property name="workspace0" type="empty">
+                    <property name="color-style" type="int" value="0"/>
+                    <property name="image-style" type="int" value="5"/>
+                    <property name="last-image" type="string" value="/usr/share/backgrounds/zx/kali-dark-default.png"/>
+                  </property>
+                </property>
+              </property>
+            </property>
+            <property name="desktop-icons" type="empty">
+              <property name="style" type="int" value="2"/>
+              <property name="icon-size" type="uint" value="44"/>
+              <property name="single-click" type="bool" value="false"/>
+            </property>
+          </channel>
+          EOF
+
+            cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml << "EOF"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfce4-panel" version="1.0">
+            <property name="configver" type="int" value="2"/>
+            <property name="panels" type="array">
+              <value type="int" value="1"/>
+              <property name="dark-mode" type="bool" value="true"/>
+              <property name="panel-1" type="empty">
+                <property name="position" type="string" value="p=6;x=0;y=0"/>
+                <property name="length" type="uint" value="100"/>
+                <property name="position-locked" type="bool" value="true"/>
+                <property name="icon-size" type="uint" value="20"/>
+                <property name="size" type="uint" value="32"/>
+                <property name="plugin-ids" type="array">
+                  <value type="int" value="1"/>
+                  <value type="int" value="2"/>
+                  <value type="int" value="3"/>
+                  <value type="int" value="4"/>
+                  <value type="int" value="5"/>
+                  <value type="int" value="6"/>
+                  <value type="int" value="7"/>
+                </property>
+              </property>
+            </property>
+            <property name="plugins" type="empty">
+              <property name="plugin-1" type="string" value="applicationsmenu">
+                <property name="button-title" type="string" value=" Kali "/>
+                <property name="show-button-title" type="bool" value="true"/>
+              </property>
+              <property name="plugin-2" type="string" value="launcher">
+                <property name="items" type="array">
+                  <value type="string" value="zx-panel-term.desktop"/>
+                </property>
+              </property>
+              <property name="plugin-3" type="string" value="launcher">
+                <property name="items" type="array">
+                  <value type="string" value="zx-panel-browser.desktop"/>
+                </property>
+              </property>
+              <property name="plugin-4" type="string" value="launcher">
+                <property name="items" type="array">
+                  <value type="string" value="zx-panel-files.desktop"/>
+                </property>
+              </property>
+              <property name="plugin-5" type="string" value="tasklist">
+                <property name="grouping" type="uint" value="1"/>
+                <property name="show-handle" type="bool" value="false"/>
+              </property>
+              <property name="plugin-6" type="string" value="separator">
+                <property name="expand" type="bool" value="true"/>
+                <property name="style" type="uint" value="0"/>
+              </property>
+              <property name="plugin-7" type="string" value="clock">
+                <property name="digital-time-format" type="string" value="%H:%M"/>
+              </property>
+            </property>
+          </channel>
+          EOF
+
+            mkdir -p /root/.config/xfce4/panel/launcher-2 /root/.config/xfce4/panel/launcher-3 /root/.config/xfce4/panel/launcher-4
+            printf "[Desktop Entry]\nName=Terminal\nExec=xfce4-terminal\nIcon=utilities-terminal\nType=Application\n" > /root/.config/xfce4/panel/launcher-2/zx-panel-term.desktop
+            printf "[Desktop Entry]\nName=Firefox\nExec=/usr/local/bin/zx-browser\nIcon=firefox-esr\nType=Application\n" > /root/.config/xfce4/panel/launcher-3/zx-panel-browser.desktop
+            printf "[Desktop Entry]\nName=Files\nExec=thunar\nIcon=system-file-manager\nType=Application\n" > /root/.config/xfce4/panel/launcher-4/zx-panel-files.desktop
+
+            for svc in blueman xfce4-power-manager light-locker nm-applet gnome-keyring-pkcs11 gnome-keyring-secrets gnome-keyring-ssh at-spi-dbus-bus print-applet pulseaudio xiccd; do
+              printf "[Desktop Entry]\nHidden=true\n" > "/root/.config/autostart/${svc}.desktop"
+            done
+
+            cat > /root/.config/xfce4/terminal/terminalrc << "EOF"
+          [Configuration]
+          ColorForeground=#e6edf7
+          ColorBackground=#080d18
+          ColorCursor=#38bdf8
+          ColorBackgroundVary=FALSE
+          FontName=DejaVu Sans Mono 11
+          MiscAlwaysShowTabs=FALSE
+          MiscConfirmClose=FALSE
+          ScrollingLines=3000
+          EOF
+
+            cat > /root/.config/pulse/default.pa << "EOF"
+          load-module module-null-sink sink_name=deskbox_sink sink_properties=device.description=ZX_Audio
+          set-default-sink deskbox_sink
+          load-module module-simple-protocol-tcp source=deskbox_sink.monitor rate=44100 format=s16le channels=2 record=true port=4712 listen=127.0.0.1
+          load-module module-native-protocol-tcp auth-anonymous=1 listen=127.0.0.1 port=4713
+          EOF
+
+            cat > /root/.mozilla/firefox/zxdefault.default-esr/user.js << "UJ"
+          user_pref("network.process.enabled", false);
+          user_pref("security.sandbox.socket.process.level", 0);
+          user_pref("security.sandbox.content.level", 0);
+          user_pref("security.sandbox.gpu.level", 0);
+          user_pref("network.dns.disableIPv6", true);
+          user_pref("network.trr.mode", 5);
+          user_pref("network.http.http3.enabled", false);
+          user_pref("network.proxy.type", 0);
+          user_pref("dom.ipc.processCount", 2);
+          user_pref("layers.acceleration.disabled", true);
+          user_pref("gfx.webrender.software", true);
+          user_pref("gfx.webrender.all", false);
+          user_pref("browser.tabs.warnOnClose", false);
+          user_pref("browser.shell.checkDefaultBrowser", false);
+          user_pref("browser.sessionstore.resume_from_crash", false);
+          user_pref("browser.startup.page", 1);
+          user_pref("browser.startup.homepage", "https://www.google.com");
+          user_pref("trailhead.firstrun.didSeeAboutWelcome", true);
+          user_pref("datareporting.policy.firstRunURL", "");
+          user_pref("datareporting.policy.dataSubmissionEnabled", false);
+          user_pref("browser.aboutwelcome.enabled", false);
+          user_pref("ui.systemUsesDarkTheme", 1);
+          user_pref("layout.css.prefers-color-scheme.content-override", 0);
+          user_pref("extensions.activeThemeID", "firefox-compact-dark@mozilla.org");
+          user_pref("media.cubeb.sandbox", false);
+          user_pref("media.autoplay.default", 0);
+          UJ
+            printf "[Profile0]\nName=zxdefault\nIsRelative=1\nPath=zxdefault.default-esr\nDefault=1\n\n[General]\nStartWithLastProfile=1\nVersion=2\n" > /root/.mozilla/firefox/profiles.ini
+
+            cat > /usr/local/bin/zx-browser << "EOF"
+          #!/bin/sh
+          export DISPLAY="${DISPLAY:-:1}"
+          export GLYCIN_DISABLE_SANDBOX=i-know-the-risks
+          export GSK_RENDERER=cairo
+          export MOZ_DISABLE_CONTENT_SANDBOX=1
+          export MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
+          export MOZ_DISABLE_RDD_SANDBOX=1
+          export MOZ_DISABLE_GMP_SANDBOX=1
+          export PULSE_SERVER=127.0.0.1
+          export XDG_RUNTIME_DIR=/tmp/runtime-root
+          if pgrep -f "firefox-esr" >/dev/null 2>&1; then
+            command -v wmctrl >/dev/null 2>&1 && (wmctrl -x -a Navigator.firefox-esr || wmctrl -a Firefox || true)
+            [ -n "$1" ] && exec firefox-esr --new-tab "$1"
+            exit 0
+          fi
+          exec firefox-esr "$@"
+          EOF
+            chmod +x /usr/local/bin/zx-browser
+
+            # On-demand heavy Kali/RE tool installer (keeps base storage tiny ~1 GB!)
+            cat > /usr/local/bin/zx-install-tools << "EOF"
+          #!/bin/sh
+          echo "=== ZX On-Demand Kali & RE Tools Installer ==="
+          echo "1) Reverse Engineering (radare2, gdb, binwalk, strace, ltrace)"
+          echo "2) Network & Web (tshark, sqlmap, nikto, gobuster, socat)"
+          echo "3) C/C++ Dev (gcc, g++, make, cmake)"
+          echo "4) Wine Helpers (winetricks, cabextract)"
+          printf "Select pack (1-4): "
+          read choice
+          case "$choice" in
+            1) PKGS="radare2 gdb binwalk strace ltrace" ;;
+            2) PKGS="tshark sqlmap nikto gobuster socat" ;;
+            3) PKGS="gcc g++ make cmake" ;;
+            4) PKGS="winetricks cabextract" ;;
+            *) echo "Cancelled."; exit 0 ;;
+          esac
+          apt-get update && apt-get install -y --no-install-recommends $PKGS
+          echo "Done! Press Enter to close."
+          read _
+          EOF
+            chmod +x /usr/local/bin/zx-install-tools
+
+            cat > /usr/local/bin/zx-run-exe << "EOF"
+          #!/bin/sh
+          EXE="$1"
+          if [ -z "$EXE" ]; then
+            EXE="$(zenity --file-selection --title="Select Windows .EXE / .MSI file" --file-filter="*.exe *.EXE *.msi *.MSI" 2>/dev/null || true)"
+          fi
+          [ -z "$EXE" ] && exit 0
+          WINEBIN=""
+          for c in /opt/wine/bin/wine64 /opt/wine/bin/wine /opt/wine/*/bin/wine64 /opt/wine/*/bin/wine; do
+            if [ -x "$c" ]; then WINEBIN="$c"; break; fi
+          done
+          if [ -z "$WINEBIN" ] || [ ! -x /opt/deskbox/bin/libbox64.so ]; then
+            zenity --warning --title="Wine + Box64 Setup" --text="Wine runtime is extracting/missing.\nOpen ZX Desktop -> More -> .EXE Apps to finish setup!\nFile: $EXE" 2>/dev/null || echo "[ZX] Wine missing."
+            exit 1
+          fi
+          export WINEPREFIX="${WINEPREFIX:-/root/.wine}"
+          export WINEARCH=win64
+          export BOX64_DYNAREC=1
+          export BOX64_NOBANNER=1
+          export WINEDEBUG=-all
+          export PULSE_SERVER=127.0.0.1
+          export DISPLAY="${DISPLAY:-:1}"
+          mkdir -p "$WINEPREFIX"
+          case "$EXE" in
+            *.msi|*.MSI) exec /opt/deskbox/bin/libbox64.so "$WINEBIN" msiexec /i "$EXE" ;;
+            *) exec /opt/deskbox/bin/libbox64.so "$WINEBIN" "$EXE" ;;
+          esac
+          EOF
+            chmod +x /usr/local/bin/zx-run-exe
+
+            cat > /usr/share/applications/zx-wine.desktop << "EOF"
+          [Desktop Entry]
+          Name=Run Windows EXE (Wine+Box64)
+          Exec=/usr/local/bin/zx-run-exe %f
+          Type=Application
+          Terminal=false
+          Icon=system-run
+          MimeType=application/x-msdownload;application/x-ms-dos-executable;application/x-wine-extension-msp;application/x-msi;
+          Categories=System;Utility;
+          EOF
+            update-desktop-database /usr/share/applications 2>/dev/null || true
+            xdg-mime default zx-wine.desktop application/x-msdownload 2>/dev/null || true
+
+            rm -f /root/Desktop/*.desktop
+            printf "[Desktop Entry]\nName=Kali Terminal\nExec=xfce4-terminal\nIcon=utilities-terminal\nType=Application\n" > /root/Desktop/Kali_Terminal.desktop
+            printf "[Desktop Entry]\nName=Firefox\nExec=/usr/local/bin/zx-browser\nIcon=firefox-esr\nType=Application\n" > /root/Desktop/Firefox.desktop
+            printf "[Desktop Entry]\nName=Phone Storage\nExec=thunar /root/Shared_SDCard\nIcon=folder\nType=Application\n" > /root/Desktop/Phone_Storage.desktop
+            printf "[Desktop Entry]\nName=Winlator EXE\nExec=/usr/local/bin/zx-run-exe\nIcon=system-run\nType=Application\n" > /root/Desktop/Run_EXE.desktop
+            printf "[Desktop Entry]\nName=Install Tools\nExec=xfce4-terminal -e /usr/local/bin/zx-install-tools\nIcon=applications-development\nType=Application\n" > /root/Desktop/Install_Tools.desktop
+            printf "[Desktop Entry]\nName=Task Manager\nExec=xfce4-taskmanager\nIcon=utilities-system-monitor\nType=Application\n" > /root/Desktop/Task_Manager.desktop
+            chmod +x /root/Desktop/*.desktop
+
+            cat > /root/.xstartup << "EOF"
+          #!/bin/sh
+          unset SESSION_MANAGER
+          unset DBUS_SESSION_BUS_ADDRESS
+          export XDG_RUNTIME_DIR=/tmp/runtime-root
+          export GLYCIN_DISABLE_SANDBOX=i-know-the-risks
+          export GSK_RENDERER=cairo
+          export GDK_BACKEND=x11
+          export QT_X11_NO_MITSHM=1
+          export NO_AT_BRIDGE=1
+          export DISABLE_AT_SPI=1
+          export MOZ_DISABLE_CONTENT_SANDBOX=1
+          export MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1
+          export PULSE_SERVER=127.0.0.1
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          exec dbus-run-session -- startxfce4
+          EOF
+            chmod +x /root/.xstartup
+          '
+
+          echo "=== Exporting slim Kali Lite rootfs ==="
+          docker export kali-lite-build | tar -x -C /tmp/kali_lite
+          docker rm -f kali-lite-build
+
+          echo "=== Baking PRoot networking files after docker export ==="
+          printf "hosts: files dns\nnetworks: files\npasswd: files\ngroup: files\nshadow: files\n" > /tmp/kali_lite/etc/nsswitch.conf
+          printf "127.0.0.1 localhost kali-nethunter\n::1 localhost ip6-localhost ip6-loopback\n" > /tmp/kali_lite/etc/hosts
+          printf "options timeout:2 attempts:2 single-request-reopen\nnameserver 8.8.8.8\nnameserver 1.1.1.1\nnameserver 9.9.9.9\n" > /tmp/kali_lite/etc/resolv.conf
+          echo "kali-nethunter" > /tmp/kali_lite/etc/hostname
+
+          echo "=== Fetching slim Wine 11.23 (kept compressed as wine.tar.xz!) + DXVK/Turnip/VirGL ==="
+          curl -fSL "https://github.com/Kron4ek/Wine-Builds/releases/download/11.23/wine-11.23-amd64.tar.xz" -o packs/wine.tar.xz
+          curl -fSL "https://github.com/doitsujin/dxvk/releases/download/v3.2.1/dxvk-3.2.1.tar.gz" -o /tmp/dl/dxvk.tar.gz
+          tar -xzf /tmp/dl/dxvk.tar.gz -C /tmp/kali_lite/opt/dxvk
+          mkdir -p /tmp/kali_lite/opt/drivers/turnip/lib
+          curl -fSL "https://github.com/K11MCH1/WinlatorTurnipDrivers/releases/download/winlator_v25.1_r2/libvulkan_freedreno.so" -o /tmp/kali_lite/opt/drivers/turnip/lib/libvulkan_freedreno.so
+
+          echo "=== Packing zx-lite.tar.gz (pigz -9 for minimum APK size!) ==="
+          sudo rm -rf /tmp/kali_lite/run/systemd/dissect-root /tmp/kali_lite/tmp/* /tmp/kali_lite/var/tmp/* 2>/dev/null || true
+          sudo tar --exclude='./run/systemd/dissect-root' --warning=no-file-ignored -cf - -C /tmp/kali_lite . | pigz -9 > packs/zx-lite.tar.gz
+          sudo rm -rf /tmp/kali_lite /tmp/dl
+          ls -lh packs/
+
+      - name: Generate manifest with exact SHA-256
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          from datetime import date
+
+          def sha(p):
+              h = hashlib.sha256()
+              with open(p, "rb") as f:
+                  for c in iter(lambda: f.read(1024 * 1024), b""):
+                      h.update(c)
+              return h.hexdigest()
+
+          tag = "${{ inputs.release_tag }}"
+          kali_mb = max(1, round(os.path.getsize("packs/zx-lite.tar.gz") / (1024 * 1024)))
+          wine_mb = max(1, round(os.path.getsize("packs/wine.tar.xz") / (1024 * 1024)))
+          manifest = {
+              "schema_version": 1,
+              "updated_at": date.today().isoformat(),
+              "repo": "treeklyz-afk/DeskBox",
+              "release_tag": tag,
+              "packages": [
+                  {
+                      "id": "zx-kali-nethunter",
+                      "name": "Kali NetHunter Lite (Bundled)",
+                      "category": "desktop",
+                      "description": "Slim fast-boot Kali Dark XFCE4 + Icons + Firefox (Net Fixed) + Audio + DXVK + RE CLI (bundled in APK!).",
+                      "version": "4.0.0",
+                      "size_mb": kali_mb,
+                      "archive_type": "tar.gz",
+                      "sha256": sha("packs/zx-lite.tar.gz"),
+                      "url": f"https://github.com/treeklyz-afk/DeskBox/releases/download/{tag}/zx-lite.tar.gz",
+                      "recommended": True,
+                      "install_subdir": "containers/kali-nethunter",
+                      "desktop_cmd": "startxfce4"
+                  },
+                  {
+                      "id": "wine-box64-exe",
+                      "name": "Wine 11.23 + Box64 (.EXE Support)",
+                      "category": "windows",
+                      "description": "Bundled on-demand Windows .exe/.msi runtime (extracts only when you install/run an .exe!).",
+                      "version": "11.23",
+                      "size_mb": wine_mb,
+                      "archive_type": "tar.xz",
+                      "sha256": sha("packs/wine.tar.xz"),
+                      "url": f"https://github.com/treeklyz-afk/DeskBox/releases/download/{tag}/wine.tar.xz",
+                      "recommended": True,
+                      "install_subdir": "runtimes/wine-box64",
+                      "desktop_cmd": "wine64 explorer"
+                  }
+              ]
+          }
+          with open("packs/packages-manifest.json", "w") as out:
+              json.dump(manifest, out, indent=2)
+          print(json.dumps(manifest, indent=2))
+          PY
+
+      - name: Publish slim packs to GitHub Release (${{ inputs.release_tag }})
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "ZX Kali Lite Bundled Assets ($TAG)" \
+              --notes "Slim ARM64 Kali NetHunter Lite (zx-lite.tar.gz) + on-demand Wine 11.23 (wine.tar.xz) — bundled directly into the ZX Desktop OS v4.0.0 APK for instant offline boot & tiny phone storage!"
+          gh release upload "$TAG" packs/* --clobber
