@@ -36,6 +36,9 @@ class DeskBoxGLView(
     val pendingSession = AtomicReference<Pair<Boolean, String>?>(null)
     val pendingVncState = AtomicReference<String?>(null) // "CONNECT|host|port" or "DISCONNECT"
     val pendingBootProgress = AtomicReference<Pair<Float, String>?>(null)
+    val pendingReReportJson = AtomicReference<String?>(null)
+    val pendingExeWizard = AtomicReference<Triple<String, String, String>?>(null)
+    val pendingCloudState = AtomicReference<Pair<String, String>?>(null)
     val pendingLogs = ConcurrentLinkedQueue<String>()
     private val resetContextFlag = AtomicBoolean(false)
 
@@ -181,6 +184,15 @@ class DeskBoxGLView(
         }
         pendingExeAppsJson.getAndSet(null)?.let { json ->
             NativeBridge.nativeUpdateExeAppsJson(json)
+        }
+        pendingReReportJson.getAndSet(null)?.let { json ->
+            NativeBridge.nativeUpdateReReportJson(json)
+        }
+        pendingExeWizard.getAndSet(null)?.let { (name, path, reJson) ->
+            NativeBridge.nativeOpenExeWizard(name, path, reJson)
+        }
+        pendingCloudState.getAndSet(null)?.let { (status, runs) ->
+            NativeBridge.nativeUpdateCloudState(status, runs)
         }
         pendingSession.getAndSet(null)?.let { (running, name) ->
             NativeBridge.nativeSetSessionState(running, name)

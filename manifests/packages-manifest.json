@@ -2,21 +2,35 @@
   "schema_version": 1,
   "updated_at": "2026-12-30",
   "repo": "treeklyz-afk/DeskBox",
-  "release_tag": "kali-nethunter-v2",
+  "release_tag": "kali-lite-v1",
   "packages": [
     {
       "id": "zx-kali-nethunter",
-      "name": "Kali Linux NetHunter (zx.tar.gz)",
+      "name": "Kali NetHunter Lite (Bundled)",
       "category": "desktop",
-      "description": "Fixed Kali Dark XFCE4 + Icons/Wallpaper + RE/Kali Tools + Firefox (Net Fixed) + Audio + Wine 11.23 + DXVK.",
-      "version": "3.1.0",
-      "size_mb": 1429,
+      "description": "Slim fast-boot Kali Dark XFCE4 + Icons + Firefox (Net Fixed) + Audio + DXVK + RE CLI (bundled in APK!).",
+      "version": "4.0.0",
+      "size_mb": 451,
       "archive_type": "tar.gz",
-      "sha256": "fbd54d78742e711d99f2b4c9ba4af816a06282d02c98b2c6c37440339d947d7c",
-      "url": "https://github.com/treeklyz-afk/DeskBox/releases/download/kali-nethunter-v2/zx.tar.gz",
+      "sha256": "ad980dfe620e75c211796c1c9be4c5db3c2ca9069049005ea8c8a9c3124753ab",
+      "url": "https://github.com/treeklyz-afk/DeskBox/releases/download/kali-lite-v1/zx-lite.tar.gz",
       "recommended": true,
       "install_subdir": "containers/kali-nethunter",
       "desktop_cmd": "startxfce4"
+    },
+    {
+      "id": "wine-box64-exe",
+      "name": "Wine 11.23 + Box64 (.EXE Support)",
+      "category": "windows",
+      "description": "On-demand 96 MB Windows .exe/.msi runtime (download only if you run .exe files!).",
+      "version": "11.23",
+      "size_mb": 96,
+      "archive_type": "tar.xz",
+      "sha256": "88e3959f69191ac0931f595b80fdbfce5d1cd72c621bddba3e152d66ca8742c0",
+      "url": "https://github.com/treeklyz-afk/DeskBox/releases/download/kali-lite-v1/wine.tar.xz",
+      "recommended": true,
+      "install_subdir": "runtimes/wine-box64",
+      "desktop_cmd": "wine64 explorer"
     }
   ]
 }

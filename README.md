@@ -1,31 +1,21 @@
-# ZX Desktop OS (DeskBox) — Kali Linux NetHunter Edition
+# ZX Desktop OS (DeskBox) — Lite Integrated Edition (`v4.0.0`)
 
-**ZX Desktop OS v3.1.1** (`com.deskbox.app`, powered by **ZX Studio**) is an Android (`arm64-v8a`, no root) desktop computer environment built with **Native C++17 + Dear ImGui v1.91.5 (OpenGL ES 3.0)**, powered by **pure-NDK 16 KB aligned Box64 v0.4.4 (ARM64 Dynarec)** and **pure-NDK `termux/proot` (static `libtalloc.a`, zero `patchelf`)**, running **Kali Linux NetHunter Dark (XFCE4)** from ONE single **`zx.tar.gz`** bundle with **Wine 11.23 amd64**, **DXVK 3.2.1**, **Mesa Turnip v25.1.0-R2**, **VirGL Universal**, and **Reverse Engineering & Kali Security CLI tools** baked in.
+**ZX Desktop OS v4.0.0** (`com.deskbox.app`, powered by **ZX Studio**) is an Android (`arm64-v8a`, no root) desktop computer environment built with **Native C++17 + Dear ImGui v1.91.5 (OpenGL ES 3.0)**, powered by **pure-NDK 16 KB aligned Box64 v0.4.4 (ARM64 Dynarec)** and **pure-NDK `termux/proot` (static `libtalloc.a`, zero `patchelf`)**, with **slim Kali Linux NetHunter Lite Dark (XFCE4)** and **on-demand Wine 11.23** bundled directly inside ONE standalone APK for **instant offline setup and tiny phone storage (~1.1–1.5 GB total!)**.
 
 ## Releases & Verified Downloads (Clean Set)
-- **App APK (`v3.1.1`):** https://github.com/treeklyz-afk/DeskBox/releases/tag/v3.1.1
-- **Core Native Runtime (`core-runtime-v2` — bundled in APK):** https://github.com/treeklyz-afk/DeskBox/releases/tag/core-runtime-v2
-  - `libbox64.so` (`ptitSeb/box64 v0.4.4`, ARM64 Dynarec ON, 16 KB aligned)
-  - `libproot.so`, `libproot_loader.so` (`termux/proot v5.1.107.106` compiled directly with NDK r26d + static `libtalloc.a`, `NEEDED: [libdl.so, libc.so]` only)
-- **Kali Linux NetHunter Bundle (`kali-nethunter-v2` — 1 file, offline forever!):** https://github.com/treeklyz-afk/DeskBox/releases/tag/kali-nethunter-v2
-  - `zx.tar.gz` — **Official Kali Rolling ARM64 + `Kali-Dark` XFCE4 (icons, panel & wallpaper fixed) + Firefox ESR (PRoot net fixed) + PulseAudio + Wine 11.23 + DXVK 3.2.1 + VirGL + Turnip + `winetricks` + Kali & Reverse Engineering Tools (`radare2`, `gdb`, `binutils`, `strace`, `ltrace`, `binwalk`, `nmap`, `tshark`, `sqlmap`, `nikto`, `john`, `hydra`, `gobuster`, `dirb`, `socat`, `python3`, `gcc`, `git`, etc.)**
-  - `packages-manifest.json` — Live SHA-256 manifest
+- **Standalone Bundled APK (`v4.0.0` — 0 MB Extra Download!):** https://github.com/treeklyz-afk/DeskBox/releases/tag/v4.0.0
+- **Slim Asset Packs (`kali-lite-v1` — baked inside APK):** https://github.com/treeklyz-afk/DeskBox/releases/tag/kali-lite-v1
+- **Core Native Runtime (`core-runtime-v2` — baked inside APK):** https://github.com/treeklyz-afk/DeskBox/releases/tag/core-runtime-v2
 
-## What's Fixed in `v3.1.0`
-- **Black Desktop / Missing Icons / Missing Panel FIXED:**
-  - Installed `librsvg2-common`, `gdk-pixbuf` bin helper, `tango-icon-theme`, `shared-mime-info`, `xfce4-whiskermenu-plugin`, and refreshed icon/MIME/pixbuf caches.
-  - Exported **`GLYCIN_DISABLE_SANDBOX=i-know-the-risks`**, **`GSK_RENDERER=cairo`**, and **`GDK_BACKEND=x11`** everywhere to fix Kali 2026's `gdk-pixbuf 2.44` + `glycin`/`bwrap` crash inside Android PRoot.
-  - Added a verified `1280x720` Kali Dark PNG wallpaper (`xfce4-desktop.xml`) + pre-configured top panel (`xfce4-panel.xml`) + reliable XDG desktop shortcut icons (`Kali Terminal`, `Firefox`, `Phone Storage`, `Winlator EXE`, `RE Tools`, `Task Manager`).
-- **Zombie `Xtigervnc` / `server already running` BUG FIXED:**
-  - [`RuntimeEngine.kt`](app/src/main/java/com/deskbox/app/RuntimeEngine.kt) now forcibly tears down the full Linux process tree (`Xtigervnc`, `xfce4-session`, `xfdesktop`, `xfce4-panel`, `xfwm4`, `pulseaudio`, `libproot.so`) on exit and before launch, deletes stale `/tmp/.X1-lock` + `X1`, and waits for port `5901` to close before starting a fresh display.
-- **Much Faster Boot:**
-  - Disabled slow background autostart daemons (`blueman`, `xfce4-power-manager`, `light-locker`, `nm-applet`, `gnome-keyring-*`, `at-spi-dbus-bus`, `pulseaudio`, `xiccd`).
-  - Uses `dbus-run-session -- startxfce4`, async PulseAudio startup, `0.04s` X11 socket polling, and `-deferupdate 10` on Xtigervnc.
-- **Winlator Stack & Reverse Engineering Tools:**
-  - Full **Wine 11.23 amd64 + Box64 v0.4.4 + DXVK 3.2.1 + Turnip + VirGL + `winetricks` + `cabextract`** stack with `.exe`/`.msi` double-click support (`zx-run-exe`).
-  - Added **`RE Tools`** desktop shortcut checking `radare2`, `gdb`, `objdump`, `readelf`, `strings`, `strace`, `ltrace`, `binwalk`, `nmap`, `tshark`, `sqlmap`, `nikto`, `john`, `hydra`, `gobuster`, `dirb`, `python3`, `gcc`, `winetricks`.
-
-## Honest Technical Notes
-- **PRoot is rootless Linux userspace**, not a full VM; `systemd` does not run automatically inside PRoot.
-- **Winlator** is a separate Android app; ZX Desktop OS integrates the same core stack (**Wine + Box64 + DXVK + Turnip/VirGL**) directly inside Kali NetHunter.
-- **Windows `.exe` compatibility** depends on Wine + Box64 + GPU driver support and is not universal. Untrusted `.exe` files are never executed automatically.
+## What's New in `v4.0.0`
+- **Direct APK Integration & Tiny Storage (~1.1–1.5 GB Total):**
+  - Slim Kali NetHunter Lite (`zx-lite.tar.gz`) + on-demand Wine 11.23 (`wine.tar.xz`) are stored uncompressed (`noCompress`) inside the APK and streamed straight into app storage with **zero extra temp copy** on first open!
+  - Heavy extra tools (`radare2`, `gdb`, `binwalk`, `tshark`, `sqlmap`, `nikto`, `gobuster`, `gcc`, `winetricks`) stay optional via the 1-tap **`Install Tools`** desktop icon (`zx-install-tools`).
+- **Windows-Style 2-Tap `.EXE` / `.MSI` Install Wizard:**
+  - Tap any `.exe`/`.msi` in Android Files (or inside **More → .EXE/RE**) to run automatic C++ analysis, pick an isolated Wine prefix, toggle Box64 Dynarec + DXVK, create a Kali desktop shortcut, and auto-extract Wine 11.23 on first `.exe` install!
+- **Real C++17 Reverse Engineering Auto-Detect Analyzer (`re_analyzer.cpp`):**
+  - Parses real **ELF32/64**, **PE32/PE32+ (`.exe`/`.dll`)**, **MSI/OLE**, **DEX**, **APK/ZIP**, and archives — detecting CPU arch, entry point, sections, **Shannon entropy / UPX packer hints**, `.NET` CLR, Wine+Box64 compatibility, and ASCII string hints.
+- **Cloud Storage (Cloudflare R2 / Backblaze B2) & GitHub Actions Cloud Hub (`More → Cloud`):**
+  - Connect your own free **Cloudflare R2** (`10 GB free`) or **Backblaze B2** (`10 GB free`) URL to download heavy files on-demand without filling phone storage.
+  - Connect **GitHub Actions** (`owner/repo` + optional local PAT token) to check workflow runs and dispatch cloud builds right from your phone!
+- **All Previous Fixes Preserved:** `libpixbufloader_svg.so` + `GLYCIN_DISABLE_SANDBOX` (crisp Kali icons/wallpaper), clean `Xtigervnc` flags (no `-deferupdate 10` + minimal-flag fallback), full zombie teardown (`killStaleLinuxProcesses`), fast `dbus-run-session` boot, live Android DNS + Firefox net fix, PulseAudio `AudioBridge` (44.1 kHz stereo), real IME `[KB]`/`[ZX]` pills, pinch-to-zoom (`1.0x–3.0x`).

@@ -48,6 +48,10 @@ object NativeBridge {
     external fun nativeReportError(title: String, detail: String)
     external fun nativeUpdatePackagesJson(json: String)
     external fun nativeUpdateExeAppsJson(json: String)
+    external fun nativeAnalyzeBinary(path: String): String
+    external fun nativeUpdateReReportJson(json: String)
+    external fun nativeOpenExeWizard(name: String, path: String, reJson: String)
+    external fun nativeUpdateCloudState(status: String, runsText: String)
     external fun nativeAppendLog(line: String)
     external fun nativeSetSessionState(running: Boolean, sessionName: String)
 

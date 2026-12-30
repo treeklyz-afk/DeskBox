@@ -1,5 +1,6 @@
 #include "app_state.h"
 #include "desktop_os.h"
+#include "re_analyzer.h"
 #include "vnc_client.h"
 
 #include "imgui.h"
@@ -568,6 +569,63 @@ Java_com_deskbox_app_NativeBridge_nativeSetSessionState(
         state.desktopToastTimer = 4.0f; // Trigger "Desktop Mode Activated!" toast
         state.desktopDockVisible = true;
     }
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_deskbox_app_NativeBridge_nativeAnalyzeBinary(JNIEnv* env, jobject, jstring path) {
+    std::string report = deskbox::re::AnalyzeBinaryFileJson(JStr(env, path));
+    return env->NewStringUTF(report.c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_com_deskbox_app_NativeBridge_nativeUpdateReReportJson(JNIEnv* env, jobject, jstring json) {
+    std::string o = JStr(env, json);
+    auto& state = deskbox::GetAppState();
+    std::lock_guard<std::recursive_mutex> lock(state.mtx);
+    state.reHasReport = ExtractJsonBool(o, "ok", false);
+    state.reFormat = ExtractJsonString(o, "format");
+    state.reArch = ExtractJsonString(o, "arch");
+    state.reEntry = ExtractJsonString(o, "entry");
+    state.reSections = ExtractJsonString(o, "sections");
+    state.reCompat = ExtractJsonString(o, "compat");
+    state.reStrings = ExtractJsonString(o, "strings");
+    state.reEntropy = ExtractJsonNumber(o, "entropy", 0.0);
+    state.reSizeBytes = static_cast<long long>(ExtractJsonNumber(o, "size_bytes", 0.0));
+    state.rePacked = ExtractJsonBool(o, "packed", false);
+    state.reDotNet = ExtractJsonBool(o, "dotnet", false);
+}
+
+JNIEXPORT void JNICALL
+Java_com_deskbox_app_NativeBridge_nativeOpenExeWizard(
+    JNIEnv* env, jobject, jstring name, jstring path, jstring reJson) {
+    auto& state = deskbox::GetAppState();
+    std::lock_guard<std::recursive_mutex> lock(state.mtx);
+    state.wizardExeName = JStr(env, name);
+    state.wizardExePath = JStr(env, path);
+    std::string o = JStr(env, reJson);
+    state.reHasReport = ExtractJsonBool(o, "ok", false);
+    state.reFormat = ExtractJsonString(o, "format");
+    state.reArch = ExtractJsonString(o, "arch");
+    state.reEntry = ExtractJsonString(o, "entry");
+    state.reSections = ExtractJsonString(o, "sections");
+    state.reCompat = ExtractJsonString(o, "compat");
+    state.reStrings = ExtractJsonString(o, "strings");
+    state.reEntropy = ExtractJsonNumber(o, "entropy", 0.0);
+    state.reSizeBytes = static_cast<long long>(ExtractJsonNumber(o, "size_bytes", 0.0));
+    state.rePacked = ExtractJsonBool(o, "packed", false);
+    state.reDotNet = ExtractJsonBool(o, "dotnet", false);
+    state.showExeWizard = true;
+}
+
+JNIEXPORT void JNICALL
+Java_com_deskbox_app_NativeBridge_nativeUpdateCloudState(
+    JNIEnv* env, jobject, jstring status, jstring runsText) {
+    auto& state = deskbox::GetAppState();
+    std::lock_guard<std::recursive_mutex> lock(state.mtx);
+    std::string st = JStr(env, status);
+    std::string rt = JStr(env, runsText);
+    if (!st.empty()) state.cloudStatus = st;
+    if (!rt.empty()) state.cloudRunsText = rt;
 }
 
 JNIEXPORT jstring JNICALL

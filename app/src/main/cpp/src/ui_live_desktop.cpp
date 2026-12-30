@@ -97,15 +97,78 @@ void RenderModals(AppState& state) {
         ImGui::Begin("##about_modal", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
         ImGui::SetWindowFontScale(1.22f);
-        ImGui::TextColored(p.accent, "ZX Desktop OS v3.1.1");
+        ImGui::TextColored(p.accent, "ZX Desktop OS v4.0.0");
         ImGui::SetWindowFontScale(1.0f);
-        ImGui::TextColored(p.emerald, "Kali NetHunter + RE + Wine | ZX Studio");
+        ImGui::TextColored(p.emerald, "Lite Bundled + C++ RE + Cloud Hub");
         ImGui::Separator();
-        ImGui::TextWrapped("Fixed Icons/Wallpaper (glycin + librsvg2-common)\nFast Boot + Clean Exit (Zero Zombie Xvnc)\nKali + RE Tools + Wine 11.23/Box64/DXVK\nDevice: %s (%s)",
+        ImGui::TextWrapped("Kali Lite Bundled in APK (Tiny ~1.1-1.5 GB total!)\n2-Tap .EXE Install Wizard + Wine 11.23 + Box64\nC++ RE Auto-Detect + R2/B2 + GitHub Actions\nDevice: %s (%s)",
                            state.telemetry.deviceModel.c_str(), state.telemetry.abi.c_str());
         ImGui::Dummy(ImVec2(0, 10.0f * s));
         if (ImGui::Button("Close", ImVec2(-1.0f, 38.0f * s))) {
             state.showAboutModal = false;
+        }
+        ImGui::End();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(2);
+    }
+
+    if (state.showExeWizard) {
+        const float mw = fw - 30.0f * s;
+        const float mh = 390.0f * s;
+        ImGui::SetNextWindowPos(ImVec2((fw - mw) * 0.5f, (fh - mh) * 0.42f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(mw, mh), ImGuiCond_Always);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, p.bgCard);
+        ImGui::PushStyleColor(ImGuiCol_Border, p.accent);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f);
+        ImGui::Begin("##exe_install_wizard", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+
+        ImGui::SetWindowFontScale(1.16f);
+        ImGui::TextColored(p.accent, "Windows Setup Wizard");
+        ImGui::SetWindowFontScale(1.0f);
+        ImGui::TextColored(p.textPrimary, "App: %s", state.wizardExeName.c_str());
+        ImGui::Separator();
+
+        if (state.reHasReport) {
+            ImGui::TextColored(state.rePacked ? p.amber : p.emerald,
+                               "[RE] %s | %s", state.reFormat.c_str(), state.reArch.c_str());
+            ImGui::TextColored(p.textMuted, "Entry: %s | Entropy: %.2f | %s",
+                               state.reEntry.c_str(), state.reEntropy,
+                               state.rePacked ? "PACKED/UPX" : "Clean");
+            ImGui::TextColored(p.emerald, "%s", state.reCompat.c_str());
+            ImGui::Separator();
+        }
+
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputTextWithHint("##wiz_pref", "Wine prefix (default)", state.wizardPrefix, sizeof(state.wizardPrefix));
+        ImGui::Checkbox("Box64 Dynarec (Fast ARM64 JIT)", &state.wizardBox64Dynarec);
+        ImGui::Checkbox("DXVK (DirectX -> Vulkan)", &state.wizardDxvkEnabled);
+        ImGui::Checkbox("Create Kali Desktop Shortcut", &state.wizardCreateShortcut);
+
+        ImGui::Dummy(ImVec2(0, 8.0f * s));
+        auto emitInstall = [&](bool launchNow) {
+            std::string act = std::string("WIZARD_INSTALL|") + state.wizardExeName + "|" +
+                              state.wizardExePath + "|" + state.wizardPrefix + "|" +
+                              (state.wizardBox64Dynarec ? "1" : "0") + "|" +
+                              (state.wizardDxvkEnabled ? "1" : "0") + "|" +
+                              (state.wizardCreateShortcut ? "1" : "0") + "|" +
+                              (launchNow ? "1" : "0") + "|" +
+                              GetGpuModeLabel(state.settings.gpuModeIdx) + "|" +
+                              (state.settings.audioEnabled ? "1" : "0");
+            state.PushAction(act);
+            state.showExeWizard = false;
+        };
+        float bw = (ImGui::GetContentRegionAvail().x - 10.0f * s) * 0.5f;
+        ImGui::PushStyleColor(ImGuiCol_Button, p.emerald);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.12f, 0.08f, 1.0f));
+        if (ImGui::Button("Install & Run", ImVec2(bw, 42.0f * s))) emitInstall(true);
+        ImGui::PopStyleColor(2);
+        ImGui::SameLine();
+        if (ImGui::Button("Install Only", ImVec2(bw, 42.0f * s))) emitInstall(false);
+
+        ImGui::Dummy(ImVec2(0, 4.0f * s));
+        if (ImGui::Button("Cancel", ImVec2(-1.0f, 34.0f * s))) {
+            state.showExeWizard = false;
         }
         ImGui::End();
         ImGui::PopStyleVar();

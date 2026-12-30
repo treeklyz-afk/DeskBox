@@ -227,6 +227,36 @@ struct AppState {
     // Live terminal input buffer
     char shellInput[256] = "";
 
+    // Real C++ RE Analyzer & 2-Tap .EXE Install Wizard state
+    bool showExeWizard = false;
+    std::string wizardExePath;
+    std::string wizardExeName;
+    char wizardPrefix[48] = "default";
+    bool wizardBox64Dynarec = true;
+    bool wizardDxvkEnabled = true;
+    bool wizardCreateShortcut = true;
+
+    std::string reFormat;
+    std::string reArch;
+    std::string reEntry;
+    std::string reSections;
+    std::string reCompat;
+    std::string reStrings;
+    double reEntropy = 0.0;
+    long long reSizeBytes = 0;
+    bool rePacked = false;
+    bool reDotNet = false;
+    bool reHasReport = false;
+
+    // Real Cloud Storage (Cloudflare R2 / Backblaze B2) & GitHub Actions Cloud Hub
+    char cloudUrlInput[256] = "";
+    char cloudFileNameInput[96] = "";
+    char ghRepoInput[128] = "treeklyz-afk/DeskBox";
+    char ghTokenInput[160] = "";
+    char ghWorkflowInput[96] = "build-kali-lite.yml";
+    std::string cloudStatus = "Connect Cloudflare R2 / Backblaze B2 (10 GB Free) or GitHub Actions";
+    std::string cloudRunsText;
+
     void PushAction(const std::string& action) {
         std::lock_guard<std::recursive_mutex> lock(mtx);
         pendingActions.push_back(action);

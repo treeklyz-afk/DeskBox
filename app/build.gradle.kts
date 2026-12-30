@@ -12,8 +12,8 @@ android {
         applicationId = "com.deskbox.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "3.1.1"
+        versionCode = 14
+        versionName = "4.0.0"
 
         ndk {
             // Box64 / Wine / Linux ARM64 desktop focus
@@ -29,6 +29,11 @@ android {
                 )
             }
         }
+    }
+
+    androidResources {
+        // Store bundled zx-lite.tar.gz / wine.tar.xz uncompressed for instant streaming extraction
+        noCompress += listOf("gz", "xz", "tar", "obb")
     }
 
     buildTypes {

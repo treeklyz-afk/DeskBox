@@ -48,12 +48,12 @@ class PackageManager(
 
     companion object {
         const val RELEASE_MANIFEST_URL =
-            "https://github.com/treeklyz-afk/DeskBox/releases/download/kali-nethunter-v2/packages-manifest.json"
+            "https://github.com/treeklyz-afk/DeskBox/releases/download/kali-lite-v1/packages-manifest.json"
         const val FALLBACK_MANIFEST_URL =
             "https://raw.githubusercontent.com/treeklyz-afk/DeskBox/main/manifests/packages-manifest.json"
         private const val MAX_RETRIES = 3
         private val LOCAL_ZX_NAMES = listOf(
-            "zx.tar.gz", "zx.tar", "zx.tar.xz", "zx.tgz", "zx.txz",
+            "zx-lite.tar.gz", "zx.tar.gz", "zx.tar", "zx.tar.xz", "zx.tgz", "zx.txz",
             "zx-kali-nethunter.tar.gz", "zx-kali-nethunter.tar", "zx-kali-nethunter.tar.xz"
         )
     }
@@ -370,6 +370,33 @@ class PackageManager(
         }
     }
 
+    private fun getBundledAssetName(id: String): String? {
+        val candidate = when (id) {
+            "zx-kali-nethunter" -> "zx-lite.tar.gz"
+            "wine-box64-exe" -> "wine.tar.xz"
+            else -> return null
+        }
+        return runCatching {
+            val assets = context.assets.list("") ?: return null
+            if (assets.contains(candidate)) candidate else null
+        }.getOrNull()
+    }
+
+    fun hasBundledAsset(id: String): Boolean = getBundledAssetName(id) != null
+
+    /**
+     * Automatically starts fast zero-copy extraction of the bundled Kali Lite rootfs
+     * on first app launch so users go straight into the Desktop with 0 MB downloaded!
+     */
+    fun autoExtractBundledDesktopIfNeeded() {
+        val id = "zx-kali-nethunter"
+        if (isInstalled(id) || activeJobs.containsKey(id)) return
+        if (hasBundledAsset(id)) {
+            onLog("[Bundled] Found zx-lite.tar.gz inside APK — extracting straight to storage (0 MB data)!")
+            startDownload(id)
+        }
+    }
+
     fun startDownload(id: String) {
         val pkg = synchronized(lock) { packages.find { it.id == id }?.copy() } ?: return
         if (activeJobs.containsKey(id)) return
@@ -383,6 +410,46 @@ class PackageManager(
             runCatching { wakeLock?.acquire(20 * 60 * 1000L) }
 
             try {
+                // 0. FASTEST PATH: Stream straight from bundled APK asset (zero extra disk copy, 0 MB download!)
+                val bundledAsset = getBundledAssetName(id)
+                if (bundledAsset != null) {
+                    val estSize = runCatching {
+                        context.assets.openFd(bundledAsset).length
+                    }.getOrDefault(pkg.sizeMb.toLong() * 1024L * 1024L).coerceAtLeast(1L)
+                    updatePkg(id) {
+                        it.status = PackageItem.STATUS_EXTRACTING
+                        it.progress = 0.03f
+                        it.speedMbps = 0f
+                        it.downloadedBytes = 0L
+                        it.totalBytes = estSize
+                        it.errorMsg = "Extracting bundled $bundledAsset..."
+                    }
+                    onLog("[Bundled] Streaming $bundledAsset (${estSize / (1024 * 1024)} MB) directly from APK...")
+                    if (installDir.exists()) installDir.deleteRecursively()
+                    context.assets.open(bundledAsset).use { assetStream ->
+                        extractTarStreamWithProgress(assetStream, installDir, estSize) { readBytes, filesCount ->
+                            val frac = (readBytes.toFloat() / estSize.toFloat()).coerceIn(0f, 0.99f)
+                            updatePkg(id) {
+                                it.status = PackageItem.STATUS_EXTRACTING
+                                it.progress = frac
+                                it.downloadedBytes = readBytes
+                                it.totalBytes = estSize
+                                it.errorMsg = "Installing offline ($filesCount files)"
+                            }
+                        }
+                    }
+                    File(installDir, ".deskbox_installed").writeText(pkg.version)
+                    updatePkg(id) {
+                        it.status = PackageItem.STATUS_INSTALLED
+                        it.progress = 1f
+                        it.speedMbps = 0f
+                        it.errorMsg = ""
+                    }
+                    savePersistedInstalledIds()
+                    onLog("[Bundled] Installed ${pkg.name} directly from APK! Ready offline!")
+                    return@launch
+                }
+
                 // 1. Auto-detect if zx.tar / zx.tar.gz / zx.tar.xz is already stored on phone for OFFLINE install!
                 var archiveFile = getArchiveFileForRead(pkg)
                 val isDropIn = archiveFile != null && isLocalDropInArchive(archiveFile)
@@ -597,7 +664,7 @@ class PackageManager(
         }
     }
 
-    private class CountingInputStream(input: FileInputStream) : FilterInputStream(input) {
+    private class CountingInputStream(input: java.io.InputStream) : FilterInputStream(input) {
         @Volatile var bytesRead: Long = 0L
         override fun read(): Int {
             val r = super.read()
@@ -618,13 +685,24 @@ class PackageManager(
         archiveSize: Long,
         onProgress: (Long, Int) -> Unit
     ) {
+        FileInputStream(archive).use { fis ->
+            extractTarStreamWithProgress(fis, destDir, archiveSize, onProgress)
+        }
+    }
+
+    private fun extractTarStreamWithProgress(
+        rawStream: java.io.InputStream,
+        destDir: File,
+        archiveSize: Long,
+        onProgress: (Long, Int) -> Unit
+    ) {
         destDir.mkdirs()
         val canonicalDest = destDir.canonicalPath
         var filesCount = 0
         var lastTick = System.currentTimeMillis()
         val copyBuf = ByteArray(256 * 1024)
 
-        CountingInputStream(FileInputStream(archive)).use { counting ->
+        CountingInputStream(rawStream).use { counting ->
             BufferedInputStream(counting, 512 * 1024).use { bis ->
                 // Auto-detect real compression format from magic bytes (works for zx.tar, zx.tar.gz, zx.tar.xz!)
                 val magic = ByteArray(6)

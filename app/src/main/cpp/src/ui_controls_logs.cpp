@@ -14,17 +14,68 @@ void RenderControlsLogsTab(AppState& state, float contentHeight) {
     ImGui::TextColored(theme::TextPrimary(), "More & Controls");
     ImGui::SetWindowFontScale(1.0f);
 
-    float thirdW = (ImGui::GetContentRegionAvail().x - 16.0f * s) / 3.0f;
-    if (ImGui::Button("Settings", ImVec2(thirdW, 36.0f * s))) state.moreSubTab = 0;
-    ImGui::SameLine(0, 8.0f * s);
-    if (ImGui::Button("Terminal", ImVec2(thirdW, 36.0f * s))) state.moreSubTab = 1;
-    ImGui::SameLine(0, 8.0f * s);
-    if (ImGui::Button(".EXE Apps", ImVec2(thirdW, 36.0f * s))) state.moreSubTab = 2;
+    float qW = (ImGui::GetContentRegionAvail().x - 18.0f * s) / 4.0f;
+    if (ImGui::Button("Settings", ImVec2(qW, 36.0f * s))) state.moreSubTab = 0;
+    ImGui::SameLine(0, 6.0f * s);
+    if (ImGui::Button("Terminal", ImVec2(qW, 36.0f * s))) state.moreSubTab = 1;
+    ImGui::SameLine(0, 6.0f * s);
+    if (ImGui::Button(".EXE/RE", ImVec2(qW, 36.0f * s))) state.moreSubTab = 2;
+    ImGui::SameLine(0, 6.0f * s);
+    if (ImGui::Button("Cloud", ImVec2(qW, 36.0f * s))) state.moreSubTab = 3;
 
     ImGui::Dummy(ImVec2(0, 8.0f * s));
 
     if (state.moreSubTab == 2) {
         RenderExeManagerTab(state, contentHeight - 92.0f * s);
+    } else if (state.moreSubTab == 3) {
+        // Real Cloud Storage (Cloudflare R2 / Backblaze B2) + GitHub Actions Cloud Hub
+        if (theme::BeginCard("##cloud_r2_b2", 206.0f * s, true, s)) {
+            ImGui::TextColored(theme::Accent(), "CLOUD STORAGE (R2 / B2 - 10 GB FREE)");
+            ImGui::Separator();
+            ImGui::TextWrapped("Keep big .exe / packs in your free Cloudflare R2 or Backblaze B2 bucket to save phone storage!");
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::InputTextWithHint("##r2_url", "https://...r2.dev/file.exe or B2 URL", state.cloudUrlInput, sizeof(state.cloudUrlInput));
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::InputTextWithHint("##r2_fname", "Save filename (optional)", state.cloudFileNameInput, sizeof(state.cloudFileNameInput));
+            ImGui::Dummy(ImVec2(0, 4.0f * s));
+            ImGui::PushStyleColor(ImGuiCol_Button, theme::Accent());
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+            if (ImGui::Button("Download from R2 / B2 to Phone", ImVec2(-1.0f, 36.0f * s))) {
+                state.PushAction(std::string("CLOUD_DOWNLOAD|") + state.cloudUrlInput + "|" + state.cloudFileNameInput);
+            }
+            ImGui::PopStyleColor(2);
+        }
+        theme::EndCard();
+
+        ImGui::Dummy(ImVec2(0, 8.0f * s));
+
+        if (theme::BeginCard("##cloud_gh_actions", 244.0f * s, false, s)) {
+            ImGui::TextColored(theme::Accent(), "GITHUB ACTIONS CLOUD RUNNER");
+            ImGui::Separator();
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::InputTextWithHint("##gh_repo", "owner/repo (e.g. treeklyz-afk/DeskBox)", state.ghRepoInput, sizeof(state.ghRepoInput));
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::InputTextWithHint("##gh_wf", "workflow.yml (e.g. build-kali-lite.yml)", state.ghWorkflowInput, sizeof(state.ghWorkflowInput));
+            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::InputTextWithHint("##gh_tok", "GitHub PAT token (kept local only)", state.ghTokenInput, sizeof(state.ghTokenInput), ImGuiInputTextFlags_Password);
+            ImGui::Dummy(ImVec2(0, 4.0f * s));
+            float bw = (ImGui::GetContentRegionAvail().x - 10.0f * s) * 0.5f;
+            if (ImGui::Button("Check Runs", ImVec2(bw, 36.0f * s))) {
+                state.PushAction(std::string("GH_FETCH_RUNS|") + state.ghRepoInput + "|" + state.ghTokenInput);
+            }
+            ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Button, theme::Emerald());
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.12f, 0.08f, 1.0f));
+            if (ImGui::Button("Run Cloud Build", ImVec2(bw, 36.0f * s))) {
+                state.PushAction(std::string("GH_DISPATCH|") + state.ghRepoInput + "|" + state.ghWorkflowInput + "|" + state.ghTokenInput);
+            }
+            ImGui::PopStyleColor(2);
+            ImGui::TextColored(theme::Emerald(), "%s", state.cloudStatus.c_str());
+            if (!state.cloudRunsText.empty()) {
+                ImGui::TextWrapped("%s", state.cloudRunsText.c_str());
+            }
+        }
+        theme::EndCard();
     } else if (state.moreSubTab == 0) {
         if (theme::BeginCard("##ctrl_input", 224.0f * s, false, s)) {
             ImGui::TextColored(theme::Accent(), "CROSSHAIR & TOUCH CONTROLS");
@@ -75,9 +126,9 @@ void RenderControlsLogsTab(AppState& state, float contentHeight) {
                 ImVec4 col = theme::TextPrimary();
                 if (line.find("[Error]") != std::string::npos || line.find("Error") != std::string::npos)
                     col = theme::Danger();
-                else if (line.find("[GPU]") != std::string::npos || line.find("[Wine]") != std::string::npos)
+                else if (line.find("[GPU]") != std::string::npos || line.find("[Wine]") != std::string::npos || line.find("[RE") != std::string::npos)
                     col = theme::Accent();
-                else if (line.find("[Packages]") != std::string::npos || line.find("successfully") != std::string::npos)
+                else if (line.find("[Packages]") != std::string::npos || line.find("[Cloud]") != std::string::npos || line.find("Installed") != std::string::npos)
                     col = theme::Emerald();
                 ImGui::TextColored(col, "%s", line.c_str());
             }

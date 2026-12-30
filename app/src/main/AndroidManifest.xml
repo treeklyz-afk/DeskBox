@@ -44,13 +44,18 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Direct open support for Windows .exe files from File Managers -->
+            <!-- Direct 2-tap open support for Windows .exe / .msi / .so / .elf files -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/x-msdownload" />
+                <data android:mimeType="application/x-ms-dos-executable" />
+                <data android:mimeType="application/x-msi" />
                 <data android:mimeType="application/octet-stream" />
                 <data android:pathPattern=".*\\.exe" />
+                <data android:pathPattern=".*\\.EXE" />
+                <data android:pathPattern=".*\\.msi" />
+                <data android:pathPattern=".*\\.MSI" />
             </intent-filter>
         </activity>
 

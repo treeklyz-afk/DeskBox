@@ -62,7 +62,7 @@ class RuntimeEngine(
                     FileOutputStream(destFile).use { output -> input.copyTo(output) }
                 } ?: throw IllegalStateException("Cannot read selected .exe file")
 
-                val displayName = fileName.removeSuffix(".exe").removeSuffix(".EXE")
+                val displayName = fileName.removeSuffix(".exe").removeSuffix(".EXE").removeSuffix(".msi").removeSuffix(".MSI")
                 val entry = ExeAppEntry(
                     id = UUID.randomUUID().toString().take(8),
                     name = displayName,
@@ -79,6 +79,124 @@ class RuntimeEngine(
                 pushExeList()
             }.onFailure { err ->
                 onLog("[Wine Error] Failed importing .exe: ${err.message}")
+            }
+        }
+    }
+
+    /**
+     * 2-Tap .EXE / .MSI Install Wizard entry point: copies selected file, runs native C++
+     * ELF/PE/MSI/Entropy reverse-engineering analysis, and opens the setup wizard.
+     */
+    fun importAndAnalyzeForWizard(uri: Uri, onReady: (String, String, String) -> Unit) {
+        scope.launch {
+            runCatching {
+                val fileName = queryFileName(uri) ?: "setup_${System.currentTimeMillis()}.exe"
+                val stageDir = File(context.cacheDir, "exe_stage").apply { mkdirs() }
+                val stageFile = File(stageDir, fileName)
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(stageFile).use { output -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Cannot read file")
+                val reJson = NativeBridge.nativeAnalyzeBinary(stageFile.absolutePath)
+                val displayName = fileName.removeSuffix(".exe").removeSuffix(".EXE").removeSuffix(".msi").removeSuffix(".MSI")
+                onLog("[RE Scan] Analyzed $fileName -> ready in Install Wizard")
+                onReady(displayName, stageFile.absolutePath, reJson)
+            }.onFailure { err ->
+                onLog("[Wizard Error] ${err.message}")
+            }
+        }
+    }
+
+    /**
+     * Real C++ RE scanner for any binary (.so, .elf, .exe, .dll, .dex, .apk).
+     * Reads up to 2 MB into a temp sample file so giant files scan instantaneously.
+     */
+    fun analyzeFileForRe(uri: Uri, onReport: (String) -> Unit) {
+        scope.launch {
+            runCatching {
+                val fileName = queryFileName(uri) ?: "sample.bin"
+                val tmpFile = File(context.cacheDir, "re_sample_$fileName")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(tmpFile).use { output ->
+                        val buf = ByteArray(64 * 1024)
+                        var copied = 0L
+                        val maxBytes = 2L * 1024L * 1024L
+                        while (copied < maxBytes) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                            copied += n
+                        }
+                    }
+                } ?: throw IllegalStateException("Cannot read binary")
+                val json = NativeBridge.nativeAnalyzeBinary(tmpFile.absolutePath)
+                tmpFile.delete()
+                onLog("[RE Scan] Completed analysis for $fileName")
+                onReport(json)
+            }.onFailure { err ->
+                onLog("[RE Error] ${err.message}")
+            }
+        }
+    }
+
+    fun confirmInstallExe(
+        name: String,
+        stagedPath: String,
+        prefix: String,
+        box64Dynarec: Boolean,
+        dxvkEnabled: Boolean,
+        createShortcut: Boolean,
+        launchNow: Boolean,
+        gpuMode: String,
+        audioEnabled: Boolean
+    ) {
+        scope.launch {
+            runCatching {
+                val cleanPrefix = prefix.trim().replace(Regex("[^a-zA-Z0-9_-]"), "").ifBlank { "default" }
+                val src = File(stagedPath)
+                if (!src.exists()) throw IllegalStateException("Staged file missing")
+                val destDir = File(context.filesDir, "wine_prefixes/$cleanPrefix/drive_c/DeskBoxApps").apply { mkdirs() }
+                val destFile = File(destDir, src.name)
+                src.copyTo(destFile, overwrite = true)
+
+                val entry = ExeAppEntry(
+                    id = UUID.randomUUID().toString().take(8),
+                    name = name.ifBlank { destFile.nameWithoutExtension },
+                    exePath = destFile.absolutePath,
+                    winePrefix = cleanPrefix,
+                    box64Dynarec = box64Dynarec,
+                    dxvkEnabled = dxvkEnabled
+                )
+                synchronized(exeApps) {
+                    exeApps.add(0, entry)
+                    exeDbFile.writeText(ExeAppEntry.listToJson(exeApps))
+                }
+                pushExeList()
+
+                if (createShortcut) {
+                    val rootfsDir = packageManager.getInstalledDesktopId()?.let { packageManager.getInstallDir(it) }
+                    if (rootfsDir != null && rootfsDir.exists()) {
+                        val deskDir = File(rootfsDir, "root/Desktop").apply { mkdirs() }
+                        val safeName = entry.name.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                        val shortcut = File(deskDir, "$safeName.desktop")
+                        shortcut.writeText(
+                            "[Desktop Entry]\nName=${entry.name}\nExec=/usr/local/bin/zx-run-exe \"${destFile.absolutePath}\"\nIcon=system-run\nType=Application\n"
+                        )
+                        shortcut.setExecutable(true, false)
+                    }
+                }
+
+                // Auto-extract bundled Wine 11.23 on first .EXE install (keeps base storage tiny until needed!)
+                if (!packageManager.isInstalled("wine-box64-exe") && packageManager.hasBundledAsset("wine-box64-exe")) {
+                    onLog("[Wine] First .EXE setup: extracting bundled Wine 11.23 on-demand...")
+                    packageManager.startDownload("wine-box64-exe")
+                }
+
+                onLog("[Wine] Installed ${entry.name} into prefix '$cleanPrefix'!")
+                if (launchNow) {
+                    launchExe(entry, gpuMode, audioEnabled)
+                }
+            }.onFailure { err ->
+                onLog("[Wine Install Error] ${err.message}")
             }
         }
     }

@@ -81,22 +81,18 @@ void RenderBootSplash(AppState& state) {
         ImGui::Dummy(ImVec2(0, 12.0f * s));
     }
 
-    // What's inside the single Kali NetHunter zx.tar.gz bundle
+    // What's inside the slim bundled APK (0 MB download needed!)
     if (theme::BeginCard("##boot_allinone", 214.0f * s, activePkg == nullptr, s)) {
-        ImGui::TextColored(p.accent, "KALI NETHUNTER v3.1 (zx.tar.gz)");
+        ImGui::TextColored(p.accent, "KALI LITE BUNDLED v4.0 (0 MB DL)");
         ImGui::Separator();
         ImGui::Dummy(ImVec2(0, 4.0f * s));
-        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Kali Dark XFCE4 + Icons + Wallpaper (Fixed!)");
-        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Fast Boot + Zero Zombie Xvnc + Live Audio");
-        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Firefox ESR (Fixed Net + Dark Mode)");
-        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Winlator Stack: Wine 11.23 + Box64 + DXVK");
-        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("RE/Kali: radare2, gdb, binwalk, nmap, tshark");
+        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Kali Dark XFCE4 + Crisp Icons + Fast Boot");
+        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Firefox ESR (Net Fixed) + Live Audio");
+        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("2-Tap .EXE Wizard + Wine 11.23 + Box64");
+        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("C++ RE Scanner + On-Demand Kali Tools");
+        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Cloudflare R2 / B2 + GitHub Actions Hub");
         ImGui::Dummy(ImVec2(0, 4.0f * s));
-        if (localReady) {
-            ImGui::TextColored(p.emerald, "AUTO-DETECTED: %s", bundle->errorMsg.c_str());
-        } else {
-            ImGui::TextColored(p.textMuted, "1-File zx.tar.gz (~%d MB). Or copy zx.tar to Download!", sizeMb);
-        }
+        ImGui::TextColored(p.emerald, "Slim total storage (~1.1-1.5 GB) - Offline ready!");
     }
     theme::EndCard();
 
@@ -122,7 +118,7 @@ void RenderBootSplash(AppState& state) {
         if (localReady) {
             std::snprintf(btnLabel, sizeof(btnLabel), "Extract Local zx.tar (0 MB Data)");
         } else {
-            std::snprintf(btnLabel, sizeof(btnLabel), "Download & Extract zx.tar.gz (%d MB)", sizeMb);
+            std::snprintf(btnLabel, sizeof(btnLabel), "Install Bundled Kali Lite (0 MB Data)");
         }
         if (theme::DrawGradientPillButton("##btn_dl_all_boot", btnLabel, ImVec2(w, 52.0f * s), s)) {
             state.PushAction(std::string("DOWNLOAD|") + dlId);

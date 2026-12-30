@@ -49,6 +49,20 @@ jobs:
             exit 1
           fi
 
+      - name: Bundle slim Kali Lite (zx-lite.tar.gz) directly into APK assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p app/src/main/assets
+          rm -f app/src/main/assets/zx-lite.tar.gz app/src/main/assets/wine.tar.xz
+          if gh release download kali-lite-v1 --pattern "zx-lite.tar.gz" --dir app/src/main/assets --clobber; then
+            echo "Bundled slim offline Kali Lite directly into APK:"
+            ls -lh app/src/main/assets/
+          else
+            echo "No kali-lite-v1 release found; failing cleanly." >&2
+            exit 1
+          fi
+
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:

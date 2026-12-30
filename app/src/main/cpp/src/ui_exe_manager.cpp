@@ -10,10 +10,10 @@ void RenderExeManagerTab(AppState& state, float contentHeight) {
     const float s = state.uiScale;
     ImGui::BeginChild("##exe_scroll", ImVec2(0, contentHeight), false);
 
-    ImGui::SetWindowFontScale(1.25f);
-    ImGui::TextColored(theme::TextPrimary(), "Windows .EXE Apps");
+    ImGui::SetWindowFontScale(1.22f);
+    ImGui::TextColored(theme::TextPrimary(), "Windows .EXE & C++ RE Scanner");
     ImGui::SetWindowFontScale(1.0f);
-    ImGui::TextColored(theme::TextMuted(), "Wine 11.23 + Box64 v0.4.4 + DXVK prefix launcher");
+    ImGui::TextColored(theme::TextMuted(), "2-Tap Install Wizard + Wine 11.23 + Box64 + Auto Binary Analyzer");
 
     ImGui::Dummy(ImVec2(0, 8.0f * s));
 
@@ -25,35 +25,58 @@ void RenderExeManagerTab(AppState& state, float contentHeight) {
         }
     }
 
-    if (theme::BeginCard("##wine_banner", 104.0f * s, !hasWine, s)) {
+    if (theme::BeginCard("##wine_banner", 118.0f * s, true, s)) {
         ImGui::TextColored(hasWine ? theme::Emerald() : theme::Amber(),
-                           hasWine ? "Wine + Box64 Runtime: READY" : "Wine + Box64 Pack Recommended");
+                           hasWine ? "Wine 11.23 + Box64 Runtime: READY" : "Wine 11.23 (96 MB On-Demand Pack)");
         ImGui::PushTextWrapPos(ImGui::GetWindowWidth() - 18.0f * s);
-        ImGui::TextColored(theme::TextMuted(), "Pick any .exe from phone storage to run in desktop mode.");
+        ImGui::TextColored(theme::TextMuted(), "2-tap any .exe/.msi in Android Files or scan any .so/.elf/.exe below.");
         ImGui::PopTextWrapPos();
-        ImGui::Dummy(ImVec2(0, 4.0f * s));
+        ImGui::Dummy(ImVec2(0, 6.0f * s));
         float bw = (ImGui::GetContentRegionAvail().x - 10.0f * s) * 0.5f;
         ImGui::PushStyleColor(ImGuiCol_Button, theme::Accent());
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-        if (ImGui::Button("+ Pick .EXE File", ImVec2(bw, 36.0f * s))) {
+        if (ImGui::Button("+ Install .EXE/.MSI", ImVec2(bw, 38.0f * s))) {
             state.PushAction("PICK_EXE");
         }
         ImGui::PopStyleColor(2);
         ImGui::SameLine();
-        if (ImGui::Button(hasWine ? "Manage Tools" : "Get Wine Pack", ImVec2(bw, 36.0f * s))) {
-            state.activeTab = Tab::Tools;
+        if (ImGui::Button("C++ RE Scan File", ImVec2(bw, 38.0f * s))) {
+            state.PushAction("PICK_RE_FILE");
         }
     }
     theme::EndCard();
 
+    if (state.reHasReport) {
+        ImGui::Dummy(ImVec2(0, 8.0f * s));
+        if (theme::BeginCard("##re_report_card", 184.0f * s, true, s)) {
+            ImGui::TextColored(theme::Accent(), "C++ RE AUTO-DETECT REPORT");
+            ImGui::SameLine(ImGui::GetWindowWidth() - 122.0f * s);
+            theme::DrawBadge(state.rePacked ? "PACKED!" : "CLEAN",
+                             state.rePacked ? theme::Amber() : theme::Emerald(), s * 0.72f);
+            ImGui::Separator();
+            ImGui::Text("Format: %s", state.reFormat.c_str());
+            ImGui::Text("Arch:   %s | Entry: %s", state.reArch.c_str(), state.reEntry.c_str());
+            ImGui::Text("Size:   %.1f KB | Entropy: %.2f / 8.0",
+                        state.reSizeBytes / 1024.0, state.reEntropy);
+            if (!state.reSections.empty()) {
+                ImGui::TextWrapped("Sections: %s", state.reSections.c_str());
+            }
+            ImGui::TextColored(theme::Emerald(), "Compat: %s", state.reCompat.c_str());
+            if (!state.reStrings.empty()) {
+                ImGui::TextColored(theme::TextMuted(), "Hints: %.72s", state.reStrings.c_str());
+            }
+        }
+        theme::EndCard();
+    }
+
     ImGui::Dummy(ImVec2(0, 10.0f * s));
-    ImGui::TextColored(theme::TextMuted(), "IMPORTED .EXE APPS (%zu)", state.exeApps.size());
+    ImGui::TextColored(theme::TextMuted(), "INSTALLED .EXE APPS (%zu)", state.exeApps.size());
 
     if (state.exeApps.empty()) {
-        if (theme::BeginCard("##exe_empty", 112.0f * s, false, s)) {
-            ImGui::Dummy(ImVec2(0, 8.0f * s));
-            ImGui::TextColored(theme::TextPrimary(), "No .exe apps added yet");
-            ImGui::TextWrapped("Tap '+ Pick .EXE File' above or open any .exe file from your File Manager using ZX Desktop.");
+        if (theme::BeginCard("##exe_empty", 104.0f * s, false, s)) {
+            ImGui::Dummy(ImVec2(0, 6.0f * s));
+            ImGui::TextColored(theme::TextPrimary(), "No .exe apps installed yet");
+            ImGui::TextWrapped("Tap '+ Install .EXE/.MSI' above or 2-tap any .exe file in your File Manager to launch the Install Wizard!");
         }
         theme::EndCard();
     } else {
@@ -64,7 +87,7 @@ void RenderExeManagerTab(AppState& state, float contentHeight) {
             ImGui::PushID(static_cast<int>(i));
             if (theme::BeginCard(cid, 114.0f * s, false, s)) {
                 ImGui::SetWindowFontScale(1.06f);
-                ImGui::TextColored(theme::TextPrimary(), "%s.exe", app.name.c_str());
+                ImGui::TextColored(theme::TextPrimary(), "%s", app.name.c_str());
                 ImGui::SetWindowFontScale(1.0f);
                 ImGui::SameLine(ImGui::GetWindowWidth() - 148.0f * s);
                 theme::DrawBadge(app.box64Dynarec ? "Box64" : "Interp", theme::Emerald(), s * 0.76f);

@@ -38,6 +38,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var telemetry: SystemTelemetry
     private lateinit var pkgManager: PackageManager
     private lateinit var runtimeEngine: RuntimeEngine
+    private lateinit var cloudHub: CloudHub
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var telemetryJob: Job? = null
@@ -48,7 +49,17 @@ class MainActivity : AppCompatActivity() {
             runCatching {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            runtimeEngine.importExeFromUri(uri, box64Dynarec = true, dxvkEnabled = true)
+            runtimeEngine.importAndAnalyzeForWizard(uri) { name, path, reJson ->
+                glView.pendingExeWizard.set(Triple(name, path, reJson))
+            }
+        }
+    }
+
+    private val rePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            runtimeEngine.analyzeFileForRe(uri) { json ->
+                glView.pendingReReportJson.set(json)
+            }
         }
     }
 
@@ -72,6 +83,11 @@ class MainActivity : AppCompatActivity() {
             context = this,
             onLog = { line -> pushLog(line) },
             onPackagesUpdated = { list -> pushPackages(list) }
+        )
+        cloudHub = CloudHub(
+            context = this,
+            onLog = { line -> pushLog(line) },
+            onCloudUpdated = { status, runs -> glView.pendingCloudState.set(status to runs) }
         )
         runtimeEngine = RuntimeEngine(
             context = this,
@@ -136,9 +152,10 @@ class MainActivity : AppCompatActivity() {
         enableImmersiveMode()
 
         pkgManager.loadBundledManifest()
+        pkgManager.autoExtractBundledDesktopIfNeeded()
         runtimeEngine.pushExeList()
         pushCoreStatus()
-        pushLog("[DeskBox] Ready | Universal ARM64 (Snapdragon/MediaTek/All)")
+        pushLog("[DeskBox] Ready v4.0.0 | Universal ARM64 (Lite Bundled + RE + Cloud)")
         pkgManager.refreshRemoteManifest()
 
         // Automatically prompt required permissions cleanly on first app open
@@ -196,8 +213,10 @@ class MainActivity : AppCompatActivity() {
     private fun handleIncomingExeIntent(intent: Intent?) {
         val uri = intent?.data ?: return
         if (intent.action == Intent.ACTION_VIEW) {
-            pushLog("[Intent] Opening .exe: $uri")
-            runtimeEngine.importExeFromUri(uri, box64Dynarec = true, dxvkEnabled = true)
+            pushLog("[2-Tap] Opening Windows installer: $uri")
+            runtimeEngine.importAndAnalyzeForWizard(uri) { name, path, reJson ->
+                glView.pendingExeWizard.set(Triple(name, path, reJson))
+            }
         }
     }
 
@@ -292,6 +311,37 @@ class MainActivity : AppCompatActivity() {
             "STOP_SESSION" -> runtimeEngine.stopSession()
             "PICK_EXE" -> runOnUiThread {
                 runCatching { exePicker.launch(arrayOf("*/*")) }
+            }
+            "PICK_RE_FILE" -> runOnUiThread {
+                runCatching { rePicker.launch(arrayOf("*/*")) }
+            }
+            "WIZARD_INSTALL" -> {
+                val name = parts.getOrNull(1) ?: "App"
+                val stagedPath = parts.getOrNull(2) ?: return
+                val prefix = parts.getOrNull(3) ?: "default"
+                val dynarec = parts.getOrNull(4) != "0"
+                val dxvk = parts.getOrNull(5) != "0"
+                val shortcut = parts.getOrNull(6) != "0"
+                val launchNow = parts.getOrNull(7) == "1"
+                val gpu = parts.getOrNull(8) ?: "Auto"
+                val audio = parts.getOrNull(9) == "1"
+                runtimeEngine.confirmInstallExe(name, stagedPath, prefix, dynarec, dxvk, shortcut, launchNow, gpu, audio)
+            }
+            "CLOUD_DOWNLOAD" -> {
+                val url = parts.getOrNull(1) ?: ""
+                val fname = parts.getOrNull(2) ?: ""
+                cloudHub.testAndDownloadFromCloud(url, fname)
+            }
+            "GH_FETCH_RUNS" -> {
+                val repo = parts.getOrNull(1) ?: "treeklyz-afk/DeskBox"
+                val token = parts.getOrNull(2) ?: ""
+                cloudHub.fetchGithubRuns(repo, token)
+            }
+            "GH_DISPATCH" -> {
+                val repo = parts.getOrNull(1) ?: "treeklyz-afk/DeskBox"
+                val wf = parts.getOrNull(2) ?: "build-kali-lite.yml"
+                val token = parts.getOrNull(3) ?: ""
+                cloudHub.dispatchGithubWorkflow(repo, wf, token)
             }
             "LAUNCH_EXE" -> {
                 val id = parts.getOrNull(1) ?: return
