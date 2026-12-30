@@ -5,69 +5,69 @@
 namespace deskbox::theme {
 
 static const Palette kPresets[4] = {
-    // 0: ZX Purple (default matching reference screenshot)
+    // 0: Pure Obsidian Dark (Default v5.0 -- bold crisp high-contrast dark texture)
     {
-        ImVec4(0.031f, 0.031f, 0.078f, 1.00f), // #080814
-        ImVec4(0.075f, 0.078f, 0.149f, 1.00f), // #131426
-        ImVec4(0.106f, 0.110f, 0.204f, 1.00f), // #1B1C34
-        ImVec4(0.043f, 0.043f, 0.102f, 0.99f), // #0B0B1A
-        ImVec4(0.220f, 0.210f, 0.380f, 0.75f),
-        ImVec4(0.659f, 0.333f, 0.969f, 1.00f), // #A855F7
-        ImVec4(0.420f, 0.280f, 0.960f, 1.00f), // #6B47F5
-        ImVec4(0.380f, 0.180f, 0.720f, 1.00f),
-        ImVec4(0.133f, 0.773f, 0.369f, 1.00f), // #22C55E
-        ImVec4(0.961f, 0.620f, 0.043f, 1.00f), // #F59E0B
-        ImVec4(0.937f, 0.267f, 0.267f, 1.00f), // #EF4444
-        ImVec4(0.965f, 0.973f, 0.992f, 1.00f),
-        ImVec4(0.580f, 0.616f, 0.745f, 1.00f)
+        ImVec4(0.016f, 0.020f, 0.031f, 1.00f), // #040508 OLED Black
+        ImVec4(0.039f, 0.047f, 0.075f, 1.00f), // #0A0C13 Deep Carbon Card
+        ImVec4(0.067f, 0.082f, 0.125f, 1.00f), // #111520 Elevated Surface
+        ImVec4(0.024f, 0.027f, 0.043f, 0.99f), // #06070B Nav Bar
+        ImVec4(0.145f, 0.184f, 0.275f, 0.90f), // #252F46 Crisp Border
+        ImVec4(0.133f, 0.827f, 0.933f, 1.00f), // #22D3EE Electric Cyan
+        ImVec4(0.231f, 0.510f, 0.965f, 1.00f), // #3B82F6 Electric Blue
+        ImVec4(0.063f, 0.420f, 0.620f, 1.00f),
+        ImVec4(0.063f, 0.725f, 0.506f, 1.00f), // #10B981 Emerald
+        ImVec4(0.961f, 0.620f, 0.043f, 1.00f), // #F59E0B Amber
+        ImVec4(0.937f, 0.267f, 0.267f, 1.00f), // #EF4444 Red
+        ImVec4(0.980f, 0.988f, 1.000f, 1.00f), // Crisp Pure White
+        ImVec4(0.560f, 0.630f, 0.745f, 1.00f)  // High-Contrast Muted
     },
-    // 1: Cyber Cyan
+    // 1: Cyber Purple
     {
-        ImVec4(0.039f, 0.059f, 0.094f, 1.00f),
-        ImVec4(0.075f, 0.110f, 0.161f, 1.00f),
-        ImVec4(0.106f, 0.149f, 0.216f, 1.00f),
-        ImVec4(0.035f, 0.051f, 0.082f, 0.99f),
-        ImVec4(0.160f, 0.260f, 0.350f, 0.80f),
-        ImVec4(0.133f, 0.827f, 0.933f, 1.00f),
-        ImVec4(0.110f, 0.560f, 0.950f, 1.00f),
-        ImVec4(0.060f, 0.450f, 0.600f, 1.00f),
-        ImVec4(0.063f, 0.725f, 0.506f, 1.00f),
-        ImVec4(0.961f, 0.620f, 0.043f, 1.00f),
-        ImVec4(0.937f, 0.267f, 0.267f, 1.00f),
-        ImVec4(0.945f, 0.965f, 0.985f, 1.00f),
-        ImVec4(0.560f, 0.640f, 0.740f, 1.00f)
-    },
-    // 2: Emerald Matrix
-    {
-        ImVec4(0.027f, 0.063f, 0.051f, 1.00f),
-        ImVec4(0.059f, 0.114f, 0.094f, 1.00f),
-        ImVec4(0.090f, 0.161f, 0.133f, 1.00f),
-        ImVec4(0.024f, 0.055f, 0.043f, 0.99f),
-        ImVec4(0.140f, 0.310f, 0.240f, 0.80f),
-        ImVec4(0.133f, 0.820f, 0.530f, 1.00f),
-        ImVec4(0.050f, 0.650f, 0.580f, 1.00f),
-        ImVec4(0.040f, 0.450f, 0.300f, 1.00f),
-        ImVec4(0.133f, 0.820f, 0.530f, 1.00f),
-        ImVec4(0.961f, 0.620f, 0.043f, 1.00f),
-        ImVec4(0.937f, 0.267f, 0.267f, 1.00f),
-        ImVec4(0.935f, 0.985f, 0.965f, 1.00f),
-        ImVec4(0.520f, 0.680f, 0.610f, 1.00f)
-    },
-    // 3: Royal Blue
-    {
-        ImVec4(0.031f, 0.047f, 0.098f, 1.00f),
-        ImVec4(0.071f, 0.098f, 0.180f, 1.00f),
-        ImVec4(0.102f, 0.137f, 0.245f, 1.00f),
-        ImVec4(0.035f, 0.051f, 0.110f, 0.99f),
-        ImVec4(0.180f, 0.250f, 0.420f, 0.80f),
-        ImVec4(0.231f, 0.510f, 0.965f, 1.00f),
-        ImVec4(0.388f, 0.400f, 0.945f, 1.00f),
-        ImVec4(0.133f, 0.320f, 0.720f, 1.00f),
+        ImVec4(0.020f, 0.016f, 0.039f, 1.00f),
+        ImVec4(0.051f, 0.043f, 0.094f, 1.00f),
+        ImVec4(0.082f, 0.071f, 0.145f, 1.00f),
+        ImVec4(0.027f, 0.024f, 0.055f, 0.99f),
+        ImVec4(0.210f, 0.165f, 0.340f, 0.90f),
+        ImVec4(0.659f, 0.333f, 0.969f, 1.00f),
+        ImVec4(0.420f, 0.280f, 0.960f, 1.00f),
+        ImVec4(0.320f, 0.140f, 0.650f, 1.00f),
         ImVec4(0.133f, 0.773f, 0.369f, 1.00f),
         ImVec4(0.961f, 0.620f, 0.043f, 1.00f),
         ImVec4(0.937f, 0.267f, 0.267f, 1.00f),
-        ImVec4(0.955f, 0.970f, 0.995f, 1.00f),
-        ImVec4(0.560f, 0.630f, 0.770f, 1.00f)
+        ImVec4(0.980f, 0.984f, 1.000f, 1.00f),
+        ImVec4(0.600f, 0.610f, 0.760f, 1.00f)
+    },
+    // 2: Emerald Matrix
+    {
+        ImVec4(0.014f, 0.028f, 0.024f, 1.00f),
+        ImVec4(0.032f, 0.062f, 0.052f, 1.00f),
+        ImVec4(0.056f, 0.100f, 0.084f, 1.00f),
+        ImVec4(0.016f, 0.034f, 0.028f, 0.99f),
+        ImVec4(0.115f, 0.275f, 0.210f, 0.90f),
+        ImVec4(0.133f, 0.850f, 0.540f, 1.00f),
+        ImVec4(0.045f, 0.640f, 0.560f, 1.00f),
+        ImVec4(0.035f, 0.420f, 0.280f, 1.00f),
+        ImVec4(0.133f, 0.850f, 0.540f, 1.00f),
+        ImVec4(0.961f, 0.620f, 0.043f, 1.00f),
+        ImVec4(0.937f, 0.267f, 0.267f, 1.00f),
+        ImVec4(0.960f, 0.995f, 0.980f, 1.00f),
+        ImVec4(0.540f, 0.710f, 0.640f, 1.00f)
+    },
+    // 3: Carbon Stealth (Monochrome High-Contrast)
+    {
+        ImVec4(0.020f, 0.020f, 0.022f, 1.00f),
+        ImVec4(0.048f, 0.048f, 0.054f, 1.00f),
+        ImVec4(0.084f, 0.084f, 0.094f, 1.00f),
+        ImVec4(0.024f, 0.024f, 0.027f, 0.99f),
+        ImVec4(0.200f, 0.205f, 0.225f, 0.95f),
+        ImVec4(0.961f, 0.620f, 0.043f, 1.00f),
+        ImVec4(0.976f, 0.451f, 0.086f, 1.00f),
+        ImVec4(0.650f, 0.360f, 0.030f, 1.00f),
+        ImVec4(0.133f, 0.773f, 0.369f, 1.00f),
+        ImVec4(0.961f, 0.620f, 0.043f, 1.00f),
+        ImVec4(0.937f, 0.267f, 0.267f, 1.00f),
+        ImVec4(0.985f, 0.985f, 0.990f, 1.00f),
+        ImVec4(0.620f, 0.630f, 0.660f, 1.00f)
     }
 };
 
@@ -89,7 +89,7 @@ void ApplyDeskBoxTheme(float scale, int themeIdx) {
     ImGuiStyle& style = ImGui::GetStyle();
     style = ImGuiStyle();
 
-    style.WindowRounding    = 14.0f * scale;
+    style.WindowRounding    = 12.0f * scale;
     style.ChildRounding     = 14.0f * scale;
     style.FrameRounding     = 10.0f * scale;
     style.PopupRounding     = 12.0f * scale;
@@ -98,8 +98,8 @@ void ApplyDeskBoxTheme(float scale, int themeIdx) {
     style.ScrollbarRounding = 8.0f * scale;
 
     style.WindowBorderSize  = 0.0f;
-    style.ChildBorderSize   = 1.1f;
-    style.FrameBorderSize   = 0.0f;
+    style.ChildBorderSize   = 1.4f;
+    style.FrameBorderSize   = 1.0f;
 
     style.WindowPadding     = ImVec2(14.0f * scale, 12.0f * scale);
     style.FramePadding      = ImVec2(14.0f * scale, 10.0f * scale);
@@ -116,10 +116,10 @@ void ApplyDeskBoxTheme(float scale, int themeIdx) {
     c[ImGuiCol_Text]                 = p.textPrimary;
     c[ImGuiCol_TextDisabled]         = p.textMuted;
     c[ImGuiCol_FrameBg]              = p.bgCardAlt;
-    c[ImGuiCol_FrameBgHovered]       = ImVec4(p.bgCardAlt.x + 0.04f, p.bgCardAlt.y + 0.04f, p.bgCardAlt.z + 0.06f, 1.0f);
+    c[ImGuiCol_FrameBgHovered]       = ImVec4(p.bgCardAlt.x + 0.05f, p.bgCardAlt.y + 0.05f, p.bgCardAlt.z + 0.07f, 1.0f);
     c[ImGuiCol_FrameBgActive]        = p.accentDark;
     c[ImGuiCol_Button]               = p.bgCardAlt;
-    c[ImGuiCol_ButtonHovered]        = ImVec4(p.bgCardAlt.x + 0.05f, p.bgCardAlt.y + 0.05f, p.bgCardAlt.z + 0.08f, 1.0f);
+    c[ImGuiCol_ButtonHovered]        = ImVec4(p.bgCardAlt.x + 0.06f, p.bgCardAlt.y + 0.07f, p.bgCardAlt.z + 0.10f, 1.0f);
     c[ImGuiCol_ButtonActive]         = p.accentDark;
     c[ImGuiCol_Header]               = p.bgCardAlt;
     c[ImGuiCol_HeaderHovered]        = p.accentDark;
@@ -129,9 +129,44 @@ void ApplyDeskBoxTheme(float scale, int themeIdx) {
     c[ImGuiCol_SliderGrabActive]     = p.textPrimary;
     c[ImGuiCol_PlotHistogram]        = p.accent;
     c[ImGuiCol_Separator]            = p.borderDim;
-    c[ImGuiCol_ScrollbarBg]          = ImVec4(0.03f, 0.03f, 0.07f, 0.4f);
+    c[ImGuiCol_ScrollbarBg]          = ImVec4(0.01f, 0.01f, 0.02f, 0.5f);
     c[ImGuiCol_ScrollbarGrab]        = p.borderDim;
     c[ImGuiCol_ScrollbarGrabHovered] = p.accent;
+}
+
+void DrawDarkTextureBg(ImDrawList* dl, ImVec2 minPos, ImVec2 maxPos, float scale) {
+    const Palette& p = Current();
+    dl->AddRectFilled(minPos, maxPos, ImGui::GetColorU32(p.bgDark));
+    // Crisp dark carbon micro-grid + subtle diagonal weave texture
+    const float step = 28.0f * scale;
+    const ImU32 gridCol = IM_COL32(255, 255, 255, 9);
+    const ImU32 dotCol  = ImGui::GetColorU32(ImVec4(p.accent.x, p.accent.y, p.accent.z, 0.07f));
+    for (float x = minPos.x; x < maxPos.x; x += step) {
+        dl->AddLine(ImVec2(x, minPos.y), ImVec2(x, maxPos.y), gridCol, 1.0f);
+    }
+    for (float y = minPos.y; y < maxPos.y; y += step) {
+        dl->AddLine(ImVec2(minPos.x, y), ImVec2(maxPos.x, y), gridCol, 1.0f);
+    }
+    for (float y = minPos.y + step * 0.5f; y < maxPos.y; y += step * 2.0f) {
+        for (float x = minPos.x + step * 0.5f; x < maxPos.x; x += step * 2.0f) {
+            dl->AddCircleFilled(ImVec2(x, y), 1.3f * scale, dotCol, 6);
+        }
+    }
+    // Subtle top ambient edge accent glow
+    dl->AddRectFilledMultiColor(
+        minPos,
+        ImVec2(maxPos.x, minPos.y + 130.0f * scale),
+        ImGui::GetColorU32(ImVec4(p.accent.x, p.accent.y, p.accent.z, 0.09f)),
+        ImGui::GetColorU32(ImVec4(p.accentAlt.x, p.accentAlt.y, p.accentAlt.z, 0.05f)),
+        ImGui::GetColorU32(ImVec4(0.0f, 0.0f, 0.0f, 0.0f)),
+        ImGui::GetColorU32(ImVec4(0.0f, 0.0f, 0.0f, 0.0f))
+    );
+}
+
+void DrawBoldText(ImDrawList* dl, ImVec2 pos, ImU32 col, const char* text, float scale) {
+    float off = 0.65f * scale;
+    dl->AddText(pos, col, text);
+    dl->AddText(ImVec2(pos.x + off, pos.y), col, text);
 }
 
 void DrawBadge(const char* text, const ImVec4& color, float scale) {
@@ -142,11 +177,11 @@ void DrawBadge(const char* text, const ImVec4& color, float scale) {
     float padY = 4.0f * scale;
     ImVec2 maxPos(pos.x + txtSize.x + padX * 2.0f, pos.y + txtSize.y + padY * 2.0f);
 
-    ImVec4 bg(color.x, color.y, color.z, 0.18f);
-    ImVec4 border(color.x, color.y, color.z, 0.65f);
+    ImVec4 bg(color.x, color.y, color.z, 0.16f);
+    ImVec4 border(color.x, color.y, color.z, 0.78f);
     dl->AddRectFilled(pos, maxPos, ImGui::GetColorU32(bg), 6.0f * scale);
-    dl->AddRect(pos, maxPos, ImGui::GetColorU32(border), 6.0f * scale, 0, 1.0f);
-    dl->AddText(ImVec2(pos.x + padX, pos.y + padY), ImGui::GetColorU32(color), text);
+    dl->AddRect(pos, maxPos, ImGui::GetColorU32(border), 6.0f * scale, 0, 1.3f);
+    DrawBoldText(dl, ImVec2(pos.x + padX, pos.y + padY), ImGui::GetColorU32(color), text, scale);
 
     ImGui::Dummy(ImVec2(txtSize.x + padX * 2.0f, txtSize.y + padY * 2.0f));
 }
@@ -155,7 +190,7 @@ bool BeginCard(const char* id, float height, bool highlighted, float scale) {
     const Palette& p = Current();
     ImGui::PushStyleColor(ImGuiCol_ChildBg, p.bgCard);
     ImGui::PushStyleColor(ImGuiCol_Border, highlighted ? p.accent : p.borderDim);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, highlighted ? 1.6f : 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, highlighted ? 1.8f : 1.3f);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 14.0f * scale);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * scale, 12.0f * scale));
     return ImGui::BeginChild(id, ImVec2(0.0f, height), true, ImGuiWindowFlags_NoScrollbar);
@@ -296,7 +331,7 @@ bool DrawGradientPillButton(const char* id, const char* label, ImVec2 size, floa
         ImVec2(triX + 5.0f * scale, cy),
         IM_COL32(255, 255, 255, 245)
     );
-    dl->AddText(tPos, IM_COL32(255, 255, 255, 255), label);
+    DrawBoldText(dl, tPos, IM_COL32(255, 255, 255, 255), label, scale);
 
     float cx = maxPos.x - 22.0f * scale;
     dl->AddLine(ImVec2(cx - 3.5f * scale, cy - 5.0f * scale), ImVec2(cx + 2.5f * scale, cy), IM_COL32(255, 255, 255, 220), 2.0f * scale);

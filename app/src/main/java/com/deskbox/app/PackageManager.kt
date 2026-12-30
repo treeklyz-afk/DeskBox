@@ -48,13 +48,13 @@ class PackageManager(
 
     companion object {
         const val RELEASE_MANIFEST_URL =
-            "https://github.com/treeklyz-afk/DeskBox/releases/download/kali-lite-v1/packages-manifest.json"
+            "https://github.com/treeklyz-afk/DeskBox/releases/download/ubuntu-lite-v1/packages-manifest.json"
         const val FALLBACK_MANIFEST_URL =
             "https://raw.githubusercontent.com/treeklyz-afk/DeskBox/main/manifests/packages-manifest.json"
         private const val MAX_RETRIES = 3
         private val LOCAL_ZX_NAMES = listOf(
-            "zx-lite.tar.gz", "zx.tar.gz", "zx.tar", "zx.tar.xz", "zx.tgz", "zx.txz",
-            "zx-kali-nethunter.tar.gz", "zx-kali-nethunter.tar", "zx-kali-nethunter.tar.xz"
+            "zx-ubuntu-lite.tar.gz", "zx.tar.gz", "zx.tar", "zx.tar.xz", "zx.tgz", "zx.txz",
+            "zx-lite.tar.gz", "zx-ubuntu.tar.gz"
         )
     }
 
@@ -90,8 +90,22 @@ class PackageManager(
         val internal = File(File(context.filesDir, "downloads"), "${pkg.id}.$ext")
         if (internal.exists() && internal.length() > 1024L * 100L) return internal
 
-        // Auto-detect user-downloaded zx.tar / zx.tar.gz / zx.tar.xz in phone storage
-        if (pkg.category == "desktop" || pkg.id == "zx-kali-nethunter") {
+        // Auto-detect user-downloaded zx.tar / zx-ubuntu-lite.tar.gz / zx-apps.tar.gz
+        if (pkg.id == "zx-apps-pack") {
+            val minBytes = 5L * 1024L * 1024L
+            for (dir in getAutoDetectDirs()) {
+                if (!dir.exists() || !dir.isDirectory) continue
+                for (name in listOf("zx-apps.tar.gz", "zx-apps.tar", "zx-apps.tar.xz")) {
+                    val candidate = File(dir, name)
+                    if (candidate.exists() && candidate.isFile && candidate.canRead() && candidate.length() >= minBytes) {
+                        return candidate
+                    }
+                }
+            }
+            return null
+        }
+
+        if (pkg.category == "desktop" || pkg.id == "zx-ubuntu-lite") {
             val minBytes = 5L * 1024L * 1024L
             for (dir in getAutoDetectDirs()) {
                 if (!dir.exists() || !dir.isDirectory) continue
@@ -148,15 +162,18 @@ class PackageManager(
         }
     }
 
+    private fun markerNameFor(id: String): String =
+        if (id == "zx-apps-pack") ".zx_apps_installed" else ".deskbox_installed"
+
     private fun isTrulyInstalledOnDisk(
         id: String,
         installDir: File,
         persisted: Set<String>,
         expectedVersion: String = ""
     ): Boolean {
-        val marker = File(installDir, ".deskbox_installed")
+        val marker = File(installDir, markerNameFor(id))
         if (marker.exists() && installDir.exists()) {
-            if (id == "zx-kali-nethunter" && expectedVersion.isNotBlank()) {
+            if (id == "zx-ubuntu-lite" && expectedVersion.isNotBlank()) {
                 val installedVer = runCatching { marker.readText().trim() }.getOrDefault("")
                 if (installedVer.isNotBlank() && installedVer != expectedVersion && installedVer != "verified") {
                     return false
@@ -164,8 +181,8 @@ class PackageManager(
             }
             return true
         }
+        if (id == "zx-apps-pack") return false
         if (persisted.contains(id) && installDir.exists()) {
-            // Check non-empty rootfs/runtime directory
             val children = installDir.list()
             if (children != null && children.isNotEmpty()) {
                 runCatching { marker.writeText(expectedVersion.ifBlank { "verified" }) }
@@ -184,7 +201,7 @@ class PackageManager(
 
     fun refreshRemoteManifest() {
         scope.launch {
-            onLog("[Packages] Checking Kali NetHunter manifest (offline OK if installed)...")
+            onLog("[Packages] Checking Ubuntu 24.04 Lite manifest (offline OK if installed)...")
             val urls = listOf(RELEASE_MANIFEST_URL, FALLBACK_MANIFEST_URL)
             for (url in urls) {
                 val ok = runCatching {
@@ -192,9 +209,8 @@ class PackageManager(
                     client.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@runCatching false
                         val body = resp.body?.string() ?: return@runCatching false
-                        // Cache latest manifest locally for future offline boots!
                         runCatching { File(context.filesDir, "cached_manifest.json").writeText(body) }
-                        val label = if (url == RELEASE_MANIFEST_URL) "kali-nethunter-v2" else "github"
+                        val label = if (url == RELEASE_MANIFEST_URL) "ubuntu-lite-v1" else "github"
                         parseAndApplyManifest(body, label)
                         true
                     }
@@ -319,16 +335,16 @@ class PackageManager(
         val pkg = packages.find { it.id == id } ?: return false
         if (pkg.status == PackageItem.STATUS_INSTALLED) return true
         val dir = File(context.filesDir, pkg.installSubdir)
-        File(dir, ".deskbox_installed").exists()
+        File(dir, markerNameFor(id)).exists()
     }
 
     fun getInstalledDesktopId(): String? = synchronized(lock) {
         val installed = packages.filter {
-            it.category == "desktop" &&
+            it.id != "zx-apps-pack" && it.category == "desktop" &&
                 (it.status == PackageItem.STATUS_INSTALLED ||
                     File(context.filesDir, "${it.installSubdir}/.deskbox_installed").exists())
         }
-        installed.firstOrNull { it.id == "zx-kali-nethunter" }?.id
+        installed.firstOrNull { it.id == "zx-ubuntu-lite" }?.id
             ?: installed.firstOrNull()?.id
     }
 
@@ -339,8 +355,8 @@ class PackageManager(
 
     fun downloadAllTools(desktopId: String, isAdreno: Boolean) {
         val orderedIds = synchronized(lock) {
-            if (packages.any { it.id == "zx-kali-nethunter" }) {
-                listOf("zx-kali-nethunter")
+            if (packages.any { it.id == "zx-ubuntu-lite" }) {
+                listOf("zx-ubuntu-lite")
             } else {
                 listOf(desktopId)
             }
@@ -372,7 +388,7 @@ class PackageManager(
 
     private fun getBundledAssetName(id: String): String? {
         val candidate = when (id) {
-            "zx-kali-nethunter" -> "zx_lite.bin"
+            "zx-ubuntu-lite" -> "zx_ubuntu_lite.bin"
             "wine-box64-exe" -> "wine.tar.xz"
             else -> return null
         }
@@ -385,14 +401,14 @@ class PackageManager(
     fun hasBundledAsset(id: String): Boolean = getBundledAssetName(id) != null
 
     /**
-     * Automatically starts fast zero-copy extraction of the bundled Kali Lite rootfs
+     * Automatically starts fast zero-copy extraction of the bundled Ubuntu 24.04 Lite rootfs
      * on first app launch so users go straight into the Desktop with 0 MB downloaded!
      */
     fun autoExtractBundledDesktopIfNeeded() {
-        val id = "zx-kali-nethunter"
+        val id = "zx-ubuntu-lite"
         if (isInstalled(id) || activeJobs.containsKey(id)) return
         if (hasBundledAsset(id)) {
-            onLog("[Bundled] Found zx_lite.bin inside APK — extracting straight to storage (0 MB data)!")
+            onLog("[Bundled] Found zx_ubuntu_lite.bin inside APK - extracting straight to storage (0 MB data)!")
             startDownload(id)
         }
     }
@@ -520,7 +536,8 @@ class PackageManager(
                 }
                 onLog("[Extract] Unpacking ${pkg.id} (${archiveSize / (1024 * 1024)} MB)...")
 
-                if (installDir.exists()) installDir.deleteRecursively()
+                if (id != "zx-apps-pack" && installDir.exists()) installDir.deleteRecursively()
+                installDir.mkdirs()
                 extractTarArchiveWithProgress(archiveFile, installDir, pkg.archiveType, archiveSize) { readBytes, filesCount ->
                     val frac = (readBytes.toFloat() / archiveSize.toFloat()).coerceIn(0f, 0.99f)
                     updatePkg(id) {
@@ -532,7 +549,7 @@ class PackageManager(
                     }
                 }
 
-                File(installDir, ".deskbox_installed").writeText(pkg.version)
+                File(installDir, markerNameFor(id)).writeText(pkg.version)
                 // Keep archiveFile saved in /sdcard/DeskBox/Packs/ for permanent offline re-install!
 
                 updatePkg(id) {
@@ -644,7 +661,11 @@ class PackageManager(
         val pkg = synchronized(lock) { packages.find { it.id == id } } ?: return
         scope.launch {
             runCatching {
-                File(context.filesDir, pkg.installSubdir).deleteRecursively()
+                if (id == "zx-apps-pack") {
+                    File(context.filesDir, "${pkg.installSubdir}/.zx_apps_installed").delete()
+                } else {
+                    File(context.filesDir, pkg.installSubdir).deleteRecursively()
+                }
                 getArchiveFileForRead(pkg)?.let { f ->
                     if (!f.parentFile?.name.equals("Download", ignoreCase = true)) {
                         f.delete()

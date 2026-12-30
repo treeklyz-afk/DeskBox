@@ -99,7 +99,7 @@ struct AppState {
     bool showBootSplash = true;
     bool setupAutoCompleted = false;
     bool userDismissedSetup = false;
-    int selectedBootPack = 0; // 0=zx-kali-nethunter
+    int selectedBootPack = 0; // 0=zx-ubuntu-lite
 
     Tab activeTab = Tab::Home;
 
@@ -151,7 +151,7 @@ struct AppState {
 
     // Real staged desktop boot progress (0.0 -> 1.0)
     float bootProgress = 0.0f;
-    std::string bootStage = "Starting Kali NetHunter...";
+    std::string bootStage = "Starting Ubuntu 24.04...";
 
     // Live real Linux desktop overlay state
     float desktopToastTimer = 0.0f;
@@ -248,13 +248,13 @@ struct AppState {
     bool reDotNet = false;
     bool reHasReport = false;
 
-    // Real Cloud Storage (Cloudflare R2 / Backblaze B2) & GitHub Actions Cloud Hub
-    char cloudUrlInput[256] = "";
+    // Real Cloud Storage (Cloudflare Worker / Backblaze B2 / R2) & GitHub Actions Cloud Hub
+    char cloudUrlInput[256] = "https://b2-video-hub.treeklyz.workers.dev";
     char cloudFileNameInput[96] = "";
     char ghRepoInput[128] = "treeklyz-afk/DeskBox";
     char ghTokenInput[160] = "";
-    char ghWorkflowInput[96] = "build-kali-lite.yml";
-    std::string cloudStatus = "Connect Cloudflare R2 / Backblaze B2 (10 GB Free) or GitHub Actions";
+    char ghWorkflowInput[96] = "build-ubuntu-lite.yml";
+    std::string cloudStatus = "Connected default: b2-video-hub.treeklyz.workers.dev (test health or paste pack URL)";
     std::string cloudRunsText;
 
     void PushAction(const std::string& action) {

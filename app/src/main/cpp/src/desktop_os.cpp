@@ -430,7 +430,7 @@ static void RenderTaskManagerApp(AppState& state, float s) {
     ImGui::Separator();
     ImGui::TextColored(theme::TextMuted(), "Linux Display: %s", GetVncClient().StatusText().c_str());
     if (ImGui::SmallButton("Start/Retry Linux X11")) {
-        std::string cmd = std::string("LAUNCH_DESKTOP|zx-kali-nethunter|startxfce4|") +
+        std::string cmd = std::string("LAUNCH_DESKTOP|zx-ubuntu-lite|startxfce4|") +
                           GetResolutionLabel(state.settings.resolutionIdx) + "|" +
                           GetGpuModeLabel(state.settings.gpuModeIdx) + "|" +
                           (state.settings.audioEnabled ? "1" : "0") + "|" +
@@ -598,7 +598,7 @@ static void RenderLinuxX11StatusApp(AppState& state, float s) {
     ImGui::TextColored(vnc.IsConnected() ? theme::Emerald() : theme::Amber(),
                        "Display Server: %s", vnc.StatusText().c_str());
     ImGui::Separator();
-    ImGui::TextWrapped("PRoot runs Kali Linux NetHunter Dark XFCE4 + Xtigervnc on localhost:5901.");
+    ImGui::TextWrapped("PRoot runs Ubuntu 24.04 Dark XFCE4 + Xtigervnc on localhost:5901.");
     ImGui::Dummy(ImVec2(0, 6.0f * s));
     if (vnc.IsConnected()) {
         if (ImGui::Button("Switch to Fullscreen Linux X11 GUI", ImVec2(-1.0f, 38.0f * s))) {
@@ -606,7 +606,7 @@ static void RenderLinuxX11StatusApp(AppState& state, float s) {
         }
     } else {
         if (ImGui::Button("Boot / Retry Linux X11 Desktop", ImVec2(-1.0f, 38.0f * s))) {
-            state.PushAction(std::string("LAUNCH_DESKTOP|zx-kali-nethunter|startxfce4|") +
+            state.PushAction(std::string("LAUNCH_DESKTOP|zx-ubuntu-lite|startxfce4|") +
                              GetResolutionLabel(state.settings.resolutionIdx) + "|" +
                              GetGpuModeLabel(state.settings.gpuModeIdx) + "|" +
                              (state.settings.audioEnabled ? "1" : "0") + "|" +
@@ -729,7 +729,7 @@ void RenderDesktopOs(AppState& state) {
             ImGui::Begin("##real_ok_toast", nullptr,
                          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs);
-            ImGui::TextColored(p.emerald, "[OK] Kali NetHunter Connected!");
+            ImGui::TextColored(p.emerald, "[OK] Ubuntu 24.04 Connected!");
             ImGui::End();
             ImGui::PopStyleVar();
             ImGui::PopStyleColor(2);
@@ -914,16 +914,16 @@ void RenderDesktopOs(AppState& state) {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
 
     if (!installedDesk) {
-        // STATE A: Single Kali NetHunter zx.tar.gz Setup / Local Auto-Detect!
-        const PackageInfo* bundle = FindPackById(state, "zx-kali-nethunter");
-        const char* dlId = "zx-kali-nethunter";
-        int mb = bundle ? bundle->sizeMb : 680;
+        // STATE A: Embedded Ubuntu 24.04 Lite Setup / Local Auto-Detect!
+        const PackageInfo* bundle = FindPackById(state, "zx-ubuntu-lite");
+        const char* dlId = "zx-ubuntu-lite";
+        int mb = bundle ? bundle->sizeMb : 290;
         bool localReady = (bundle && bundle->status == 2 && bundle->errorMsg.find("Found ") != std::string::npos);
 
         ImGui::SetWindowFontScale(1.25f);
-        ImGui::TextColored(p.accent, "Kali Linux NetHunter Setup");
+        ImGui::TextColored(p.accent, "Ubuntu 24.04 Embedded Setup");
         ImGui::SetWindowFontScale(1.0f);
-        ImGui::TextWrapped("1 single file (zx.tar.gz)! Kali Rolling Dark XFCE4 + Firefox (Internet Fixed) + Audio + Wine 11.23 + DXVK + GPU + CLI Tools. Runs 100%% OFFLINE forever!");
+        ImGui::TextWrapped("Slim Ubuntu 24.04 Dark XFCE4 + Audio + EXE Launcher embedded directly in APK (0 MB download needed!). Add Browser, Blender & VSCodium anytime in Tools.");
         ImGui::Separator();
         ImGui::Dummy(ImVec2(0, 8.0f * s));
 
@@ -941,22 +941,22 @@ void RenderDesktopOs(AppState& state) {
                               activePkg->speedMbps, activePkg->progress * 100.0f);
             } else {
                 std::snprintf(ov, sizeof(ov), "%s | %.0f%%",
-                              activePkg->errorMsg.empty() ? "Fast Extracting zx.tar..." : activePkg->errorMsg.c_str(),
+                              activePkg->errorMsg.empty() ? "Extracting embedded Ubuntu..." : activePkg->errorMsg.c_str(),
                               activePkg->progress * 100.0f);
             }
             ImGui::ProgressBar(activePkg->progress, ImVec2(-1.0f, 36.0f * s), ov);
             ImGui::Dummy(ImVec2(0, 8.0f * s));
-            ImGui::TextColored(p.emerald, "Saved permanently in /sdcard/DeskBox/Packs (offline ready).");
+            ImGui::TextColored(p.emerald, "One-time fast unpack - saved offline forever.");
         } else {
             char btnLbl[96];
             if (localReady) {
-                std::snprintf(btnLbl, sizeof(btnLbl), "Extract Local zx.tar (0 MB Data)");
+                std::snprintf(btnLbl, sizeof(btnLbl), "Extract Local Ubuntu Pack (0 MB)");
                 ImGui::TextColored(p.emerald, "[AUTO-DETECTED] %s", bundle->errorMsg.c_str());
                 ImGui::Dummy(ImVec2(0, 4.0f * s));
             } else {
-                std::snprintf(btnLbl, sizeof(btnLbl), "Download & Extract zx.tar.gz (%d MB)", mb);
+                std::snprintf(btnLbl, sizeof(btnLbl), "Setup Embedded Ubuntu (%d MB Asset)", mb);
             }
-            if (theme::DrawGradientPillButton("##btn_dl_kali_full", btnLbl,
+            if (theme::DrawGradientPillButton("##btn_dl_ubuntu_full", btnLbl,
                                                ImVec2(ImGui::GetContentRegionAvail().x, 48.0f * s), s)) {
                 state.PushAction(std::string("DOWNLOAD|") + dlId);
             }
@@ -967,13 +967,13 @@ void RenderDesktopOs(AppState& state) {
             state.PushAction("STOP_SESSION");
         }
     } else {
-        // STATE B: REAL staged boot progress bar (0% -> 100%) until first real Kali frame arrives!
+        // STATE B: REAL staged boot progress bar (0% -> 100%) until first real Ubuntu frame arrives!
         bool awaitingFrame = (vnc.IsConnected() && !vnc.HasFirstFrame());
-        const char* stageTxt = awaitingFrame ? "Rendering first Kali desktop frame..." : state.bootStage.c_str();
+        const char* stageTxt = awaitingFrame ? "Rendering first Ubuntu desktop frame..." : state.bootStage.c_str();
         float shownProg = awaitingFrame ? 0.94f : ((state.bootProgress > 0.02f) ? state.bootProgress : 0.12f);
 
         ImGui::SetWindowFontScale(1.25f);
-        ImGui::TextColored(p.accent, "Starting Kali NetHunter Desktop...");
+        ImGui::TextColored(p.accent, "Starting Ubuntu 24.04 Desktop...");
         ImGui::SetWindowFontScale(1.0f);
         ImGui::TextColored(p.emerald, "%s  |  Offline Ready", stageTxt);
         ImGui::Separator();

@@ -40,6 +40,8 @@ inline ImVec4 TextPrimary() { return Current().textPrimary; }
 inline ImVec4 TextMuted()   { return Current().textMuted; }
 
 void ApplyDeskBoxTheme(float scale, int themeIdx);
+void DrawDarkTextureBg(ImDrawList* dl, ImVec2 minPos, ImVec2 maxPos, float scale);
+void DrawBoldText(ImDrawList* dl, ImVec2 pos, ImU32 col, const char* text, float scale);
 void DrawBadge(const char* text, const ImVec4& color, float scale);
 bool BeginCard(const char* id, float height, bool highlighted, float scale);
 void EndCard();

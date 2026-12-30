@@ -70,7 +70,7 @@ void RenderModals(AppState& state) {
         ImGui::TextColored(p.accent, "Choose Theme");
         ImGui::SetWindowFontScale(1.0f);
         ImGui::Separator();
-        const char* names[4] = { "ZX Purple (Default)", "Cyber Cyan", "Emerald Matrix", "Royal Blue" };
+        const char* names[4] = { "Obsidian Dark (Default)", "Cyber Purple", "Emerald Matrix", "Carbon Stealth" };
         for (int i = 0; i < 4; ++i) {
             if (ImGui::RadioButton(names[i], state.settings.themeIdx == i)) {
                 state.settings.themeIdx = i;
@@ -97,11 +97,11 @@ void RenderModals(AppState& state) {
         ImGui::Begin("##about_modal", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
         ImGui::SetWindowFontScale(1.22f);
-        ImGui::TextColored(p.accent, "ZX Desktop OS v4.0.1");
+        ImGui::TextColored(p.accent, "ZX Desktop OS v5.0.0");
         ImGui::SetWindowFontScale(1.0f);
-        ImGui::TextColored(p.emerald, "Lite Bundled + C++ RE + Cloud Hub");
+        ImGui::TextColored(p.emerald, "Ubuntu 24.04 Embedded + Bold Dark UI");
         ImGui::Separator();
-        ImGui::TextWrapped("Kali Lite Bundled in APK (Tiny ~1.1-1.5 GB total!)\n2-Tap .EXE Install Wizard + Wine 11.23 + Box64\nC++ RE Auto-Detect + R2/B2 + GitHub Actions\nDevice: %s (%s)",
+        ImGui::TextWrapped("Slim Ubuntu 24.04 XFCE4 embedded inside APK\nOptional ZX Apps Pack: Browser, Blender, GIMP, VSCodium\n2-Tap .EXE Wizard + Wine 11.23 + Box64 + C++ RE\nB2/Cloudflare Worker + GitHub Actions Cloud Hub\nDevice: %s (%s)",
                            state.telemetry.deviceModel.c_str(), state.telemetry.abi.c_str());
         ImGui::Dummy(ImVec2(0, 10.0f * s));
         if (ImGui::Button("Close", ImVec2(-1.0f, 38.0f * s))) {
@@ -143,7 +143,7 @@ void RenderModals(AppState& state) {
         ImGui::InputTextWithHint("##wiz_pref", "Wine prefix (default)", state.wizardPrefix, sizeof(state.wizardPrefix));
         ImGui::Checkbox("Box64 Dynarec (Fast ARM64 JIT)", &state.wizardBox64Dynarec);
         ImGui::Checkbox("DXVK (DirectX -> Vulkan)", &state.wizardDxvkEnabled);
-        ImGui::Checkbox("Create Kali Desktop Shortcut", &state.wizardCreateShortcut);
+        ImGui::Checkbox("Create Ubuntu Desktop Shortcut", &state.wizardCreateShortcut);
 
         ImGui::Dummy(ImVec2(0, 8.0f * s));
         auto emitInstall = [&](bool launchNow) {

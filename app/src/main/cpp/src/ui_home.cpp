@@ -39,37 +39,35 @@ static bool DrawGridTile(const char* id, const char* label, int iconKind, float 
     }
 
     ImVec2 ts = ImGui::CalcTextSize(label);
-    dl->AddText(ImVec2(pos.x + (tileW - ts.x) * 0.5f, pos.y + tileH * 0.70f),
-                ImGui::GetColorU32(p.textPrimary), label);
+    theme::DrawBoldText(dl, ImVec2(pos.x + (tileW - ts.x) * 0.5f, pos.y + tileH * 0.70f),
+                        ImGui::GetColorU32(p.textPrimary), label, s);
     return pressed;
 }
 
 void RenderHomeTab(AppState& state, float contentHeight) {
     const float s = state.uiScale;
     const auto& p = theme::Current();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
     ImGui::BeginChild("##home_scroll", ImVec2(0, contentHeight), false);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 wp = ImGui::GetWindowPos();
     const float fullW = ImGui::GetContentRegionAvail().x;
 
-    // Subtle ambient top glow matching ZX Desktop reference
-    dl->AddCircleFilled(ImVec2(wp.x + ImGui::GetWindowWidth() * 0.25f, wp.y + 42.0f * s),
-                        120.0f * s, ImGui::GetColorU32(ImVec4(p.accent.x, p.accent.y, p.accent.z, 0.14f)), 36);
-
-    // 1. Top Header: Glowing Monitor Logo + "ZX Desktop" + Settings Gear
+    // Top Header: Glowing Monitor Logo + Bold "ZX Desktop" + Settings Gear
     ImVec2 headerPos = ImGui::GetCursorScreenPos();
     theme::DrawMonitorLogo(dl, ImVec2(headerPos.x + 30.0f * s, headerPos.y + 30.0f * s), 54.0f * s);
 
     ImGui::SetCursorPos(ImVec2(78.0f * s, headerPos.y - wp.y + 6.0f * s));
-    ImGui::SetWindowFontScale(1.42f);
-    ImGui::TextColored(p.accent, "ZX");
-    ImGui::SameLine(0, 8.0f * s);
-    ImGui::TextColored(p.textPrimary, "Desktop");
+    ImGui::SetWindowFontScale(1.44f);
+    ImVec2 zxPos = ImGui::GetCursorScreenPos();
+    theme::DrawBoldText(dl, zxPos, ImGui::GetColorU32(p.accent), "ZX", s);
+    float zxW = ImGui::CalcTextSize("ZX").x;
+    theme::DrawBoldText(dl, ImVec2(zxPos.x + zxW + 8.0f * s, zxPos.y), ImGui::GetColorU32(p.textPrimary), "Desktop OS", s);
     ImGui::SetWindowFontScale(1.0f);
 
-    ImGui::SetCursorPos(ImVec2(78.0f * s, headerPos.y - wp.y + 38.0f * s));
-    ImGui::TextColored(p.textMuted, "Your Android Device, Your Desktop");
+    ImGui::SetCursorPos(ImVec2(78.0f * s, headerPos.y - wp.y + 40.0f * s));
+    ImGui::TextColored(p.textMuted, "Ubuntu 24.04 Embedded | Pure Dark");
 
     // Top-right settings gear button
     ImVec2 gearPos(wp.x + ImGui::GetWindowWidth() - 46.0f * s, headerPos.y + 12.0f * s);
@@ -84,38 +82,33 @@ void RenderHomeTab(AppState& state, float contentHeight) {
     ImGui::SetCursorScreenPos(ImVec2(headerPos.x, headerPos.y + 74.0f * s));
     ImGui::Dummy(ImVec2(0, 6.0f * s));
 
-    // 2. Hero Card: Monitor Preview + "Real Desktop Experience On Your Phone" + Gradient "Enter Desktop" Pill
-    const float heroH = 228.0f * s;
+    // Hero Card: Monitor Preview + Bold Headline + Electric Pill "Enter Desktop"
+    const float heroH = 232.0f * s;
     if (theme::BeginCard("##zx_hero", heroH, true, s)) {
         ImVec2 cPos = ImGui::GetCursorScreenPos();
         float innerW = ImGui::GetContentRegionAvail().x;
         ImDrawList* cdl = ImGui::GetWindowDrawList();
 
-        // Ambient glow inside card
         cdl->AddCircleFilled(ImVec2(cPos.x + innerW * 0.30f, cPos.y + 62.0f * s),
-                             88.0f * s, ImGui::GetColorU32(ImVec4(p.accentAlt.x, p.accentAlt.y, p.accentAlt.z, 0.16f)), 32);
+                             88.0f * s, ImGui::GetColorU32(ImVec4(p.accent.x, p.accent.y, p.accent.z, 0.14f)), 32);
 
-        // Angled glossy PC monitor preview on left
         theme::DrawHeroMonitorPreview(cdl,
                                       ImVec2(cPos.x, cPos.y + 6.0f * s),
                                       ImVec2(cPos.x + innerW * 0.48f, cPos.y + 132.0f * s), s);
 
-        // Bold headline on right
-        ImGui::SetCursorScreenPos(ImVec2(cPos.x + innerW * 0.51f, cPos.y + 18.0f * s));
-        ImGui::SetWindowFontScale(1.22f);
-        ImGui::PushTextWrapPos(cPos.x + innerW);
-        ImGui::TextColored(p.textPrimary, "Real Desktop\nExperience");
+        ImGui::SetCursorScreenPos(ImVec2(cPos.x + innerW * 0.51f, cPos.y + 16.0f * s));
+        ImGui::SetWindowFontScale(1.24f);
+        ImVec2 hPos = ImGui::GetCursorScreenPos();
+        theme::DrawBoldText(cdl, hPos, ImGui::GetColorU32(p.textPrimary), "Real Ubuntu\nDesktop OS", s);
         ImGui::SetWindowFontScale(1.0f);
-        ImGui::SetCursorScreenPos(ImVec2(cPos.x + innerW * 0.51f, cPos.y + 82.0f * s));
-        ImGui::TextColored(p.textMuted, "On Your Phone");
-        ImGui::PopTextWrapPos();
+        ImGui::SetCursorScreenPos(ImVec2(cPos.x + innerW * 0.51f, cPos.y + 84.0f * s));
+        ImGui::TextColored(p.accent, "Instant Offline Boot");
 
-        // Big purple glowing pill button: Enter Desktop
         const PackageInfo* desk = FindInstalledDesktop(state);
-        ImGui::SetCursorScreenPos(ImVec2(cPos.x + 8.0f * s, cPos.y + 136.0f * s));
+        ImGui::SetCursorScreenPos(ImVec2(cPos.x + 8.0f * s, cPos.y + 138.0f * s));
         if (theme::DrawGradientPillButton("##hero_enter_desktop", "Enter Desktop",
-                                           ImVec2(innerW - 16.0f * s, 50.0f * s), s)) {
-            const char* id = desk ? desk->id.c_str() : "zx-kali-nethunter";
+                                           ImVec2(innerW - 16.0f * s, 52.0f * s), s)) {
+            const char* id = desk ? desk->id.c_str() : "zx-ubuntu-lite";
             const char* cmdName = desk ? desk->desktopCmd.c_str() : "startxfce4";
             std::string cmd = std::string("LAUNCH_DESKTOP|") + id + "|" + cmdName + "|" +
                               GetResolutionLabel(state.settings.resolutionIdx) + "|" +
@@ -124,11 +117,11 @@ void RenderHomeTab(AppState& state, float contentHeight) {
                               (state.settings.box64Dynarec ? "1" : "0");
             state.PushAction(cmd);
         }
-        ImGui::SetCursorScreenPos(ImVec2(cPos.x + 12.0f * s, cPos.y + 194.0f * s));
+        ImGui::SetCursorScreenPos(ImVec2(cPos.x + 12.0f * s, cPos.y + 198.0f * s));
         if (desk) {
-            ImGui::TextColored(p.emerald, "[OK] Kali NetHunter Ready (Offline Works!)");
+            ImGui::TextColored(p.emerald, "[OK] Ubuntu 24.04 Ready (100%% Offline!)");
         } else {
-            ImGui::TextColored(p.amber, "[!] Tap Enter Desktop for zx.tar.gz Setup");
+            ImGui::TextColored(p.amber, "[!] Extracting Embedded Ubuntu (0 MB Data)");
         }
     }
     theme::EndCard();
@@ -190,6 +183,7 @@ void RenderHomeTab(AppState& state, float contentHeight) {
     bdl->AddLine(ImVec2(cx + 2.5f * s, cy), ImVec2(cx - 3.5f * s, cy + 5.0f * s), ImGui::GetColorU32(p.textMuted), 2.0f * s);
 
     ImGui::EndChild();
+    ImGui::PopStyleColor();
 }
 
 } // namespace deskbox::ui

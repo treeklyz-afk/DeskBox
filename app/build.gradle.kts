@@ -12,8 +12,8 @@ android {
         applicationId = "com.deskbox.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 15
-        versionName = "4.0.1"
+        versionCode = 16
+        versionName = "5.0.0"
 
         ndk {
             // Box64 / Wine / Linux ARM64 desktop focus

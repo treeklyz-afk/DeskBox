@@ -28,19 +28,24 @@ void RenderControlsLogsTab(AppState& state, float contentHeight) {
     if (state.moreSubTab == 2) {
         RenderExeManagerTab(state, contentHeight - 92.0f * s);
     } else if (state.moreSubTab == 3) {
-        // Real Cloud Storage (Cloudflare R2 / Backblaze B2) + GitHub Actions Cloud Hub
-        if (theme::BeginCard("##cloud_r2_b2", 206.0f * s, true, s)) {
-            ImGui::TextColored(theme::Accent(), "CLOUD STORAGE (R2 / B2 - 10 GB FREE)");
+        // Real Cloud Storage (Cloudflare Worker / Backblaze B2 / R2) + GitHub Actions Cloud Hub
+        if (theme::BeginCard("##cloud_r2_b2", 224.0f * s, true, s)) {
+            ImGui::TextColored(theme::Accent(), "CLOUDFLARE WORKER / B2 / R2 HUB");
             ImGui::Separator();
-            ImGui::TextWrapped("Keep big .exe / packs in your free Cloudflare R2 or Backblaze B2 bucket to save phone storage!");
+            ImGui::TextWrapped("Default: your MovieFlix B2 Worker (b2-video-hub.treeklyz.workers.dev). Paste any direct R2/B2 pack URL to download offline!");
             ImGui::SetNextItemWidth(-1.0f);
-            ImGui::InputTextWithHint("##r2_url", "https://...r2.dev/file.exe or B2 URL", state.cloudUrlInput, sizeof(state.cloudUrlInput));
+            ImGui::InputTextWithHint("##r2_url", "https://...workers.dev or R2/B2 file URL", state.cloudUrlInput, sizeof(state.cloudUrlInput));
             ImGui::SetNextItemWidth(-1.0f);
             ImGui::InputTextWithHint("##r2_fname", "Save filename (optional)", state.cloudFileNameInput, sizeof(state.cloudFileNameInput));
             ImGui::Dummy(ImVec2(0, 4.0f * s));
+            float cw = (ImGui::GetContentRegionAvail().x - 10.0f * s) * 0.5f;
+            if (ImGui::Button("Test /health", ImVec2(cw, 36.0f * s))) {
+                state.PushAction(std::string("CLOUD_HEALTH|") + state.cloudUrlInput);
+            }
+            ImGui::SameLine();
             ImGui::PushStyleColor(ImGuiCol_Button, theme::Accent());
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-            if (ImGui::Button("Download from R2 / B2 to Phone", ImVec2(-1.0f, 36.0f * s))) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.02f, 0.04f, 0.06f, 1.0f));
+            if (ImGui::Button("Download File", ImVec2(cw, 36.0f * s))) {
                 state.PushAction(std::string("CLOUD_DOWNLOAD|") + state.cloudUrlInput + "|" + state.cloudFileNameInput);
             }
             ImGui::PopStyleColor(2);
@@ -49,15 +54,16 @@ void RenderControlsLogsTab(AppState& state, float contentHeight) {
 
         ImGui::Dummy(ImVec2(0, 8.0f * s));
 
-        if (theme::BeginCard("##cloud_gh_actions", 244.0f * s, false, s)) {
+        if (theme::BeginCard("##cloud_gh_actions", 268.0f * s, false, s)) {
             ImGui::TextColored(theme::Accent(), "GITHUB ACTIONS CLOUD RUNNER");
             ImGui::Separator();
             ImGui::SetNextItemWidth(-1.0f);
             ImGui::InputTextWithHint("##gh_repo", "owner/repo (e.g. treeklyz-afk/DeskBox)", state.ghRepoInput, sizeof(state.ghRepoInput));
             ImGui::SetNextItemWidth(-1.0f);
-            ImGui::InputTextWithHint("##gh_wf", "workflow.yml (e.g. build-kali-lite.yml)", state.ghWorkflowInput, sizeof(state.ghWorkflowInput));
+            ImGui::InputTextWithHint("##gh_wf", "workflow.yml (e.g. build-ubuntu-lite.yml)", state.ghWorkflowInput, sizeof(state.ghWorkflowInput));
             ImGui::SetNextItemWidth(-1.0f);
-            ImGui::InputTextWithHint("##gh_tok", "GitHub PAT token (kept local only)", state.ghTokenInput, sizeof(state.ghTokenInput), ImGuiInputTextFlags_Password);
+            ImGui::InputTextWithHint("##gh_tok", "GitHub PAT token (local device only)", state.ghTokenInput, sizeof(state.ghTokenInput), ImGuiInputTextFlags_Password);
+            ImGui::TextColored(theme::TextMuted(), "Tip: Public repo runs work without token. For triggering builds, create a PAT at github.com/settings/tokens.");
             ImGui::Dummy(ImVec2(0, 4.0f * s));
             float bw = (ImGui::GetContentRegionAvail().x - 10.0f * s) * 0.5f;
             if (ImGui::Button("Check Runs", ImVec2(bw, 36.0f * s))) {
@@ -65,7 +71,7 @@ void RenderControlsLogsTab(AppState& state, float contentHeight) {
             }
             ImGui::SameLine();
             ImGui::PushStyleColor(ImGuiCol_Button, theme::Emerald());
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.12f, 0.08f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.03f, 0.10f, 0.06f, 1.0f));
             if (ImGui::Button("Run Cloud Build", ImVec2(bw, 36.0f * s))) {
                 state.PushAction(std::string("GH_DISPATCH|") + state.ghRepoInput + "|" + state.ghWorkflowInput + "|" + state.ghTokenInput);
             }

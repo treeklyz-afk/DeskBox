@@ -241,7 +241,7 @@ class RuntimeEngine(
         activeProcess = null
         onVncDisconnect()
 
-        activeSessionName = "Kali NetHunter | XFCE4"
+        activeSessionName = "Ubuntu 24.04 | XFCE4"
         isRunning = true
         acquireWakeLock()
         onSessionChanged(true, activeSessionName)
@@ -255,15 +255,15 @@ class RuntimeEngine(
             killStaleLinuxProcesses(rootfsDir)
             waitPortClosed(5901, 1500L)
 
-            onBootProgress(0.16f, "Checking offline Kali NetHunter files...")
+            onBootProgress(0.16f, "Checking offline Ubuntu 24.04 files...")
             val prootBin = File(context.applicationInfo.nativeLibraryDir, "libproot.so")
             val sharedDir = File(Environment.getExternalStorageDirectory(), "DeskBox").apply { mkdirs() }
             val winePackDir = packageManager.getInstallDir("wine-box64-exe")?.takeIf { it.exists() }
             val dxvkDir = packageManager.getInstallDir("dxvk-vkd3d")?.takeIf { it.exists() }
 
             if (!installed || rootfsDir == null) {
-                onBootProgress(0.0f, "Setup required (zx.tar.gz)")
-                onLog("[Setup Needed] Kali NetHunter zx.tar.gz not extracted yet.")
+                onBootProgress(0.0f, "Extracting embedded Ubuntu...")
+                onLog("[Setup Needed] Embedded Ubuntu 24.04 not extracted yet.")
                 return@launch
             }
             if (!prootBin.exists()) {
@@ -359,12 +359,12 @@ class RuntimeEngine(
                 append("  echo '[Error] Xtigervnc failed to open display :1 on port 5901.'; ")
                 append("  exit 1; ")
                 append("fi; ")
-                append("command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#080D18' 2>/dev/null || true; ")
+                append("command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#040508' 2>/dev/null || true; ")
                 append("command -v xrdb >/dev/null 2>&1 && printf 'Xft.dpi: 108\\nXft.antialias: 1\\nXft.hinting: 1\\n' | xrdb -merge 2>/dev/null || true; ")
                 if (audioEnabled) {
                     append("(command -v pulseaudio >/dev/null 2>&1 && pulseaudio --start --exit-idle-time=-1 --disable-shm=true -n -F /root/.config/pulse/default.pa >/dev/null 2>&1 && echo '[Audio] PulseAudio started on 127.0.0.1:4712') & ")
                 }
-                append("echo \"[ZX] Launching Kali NetHunter session: $sessionCmd...\"; ")
+                append("echo \"[ZX] Launching Ubuntu 24.04 session: $sessionCmd...\"; ")
                 append("unset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS; ")
                 append("if command -v dbus-run-session >/dev/null 2>&1; then ")
                 append("  (dbus-run-session -- $sessionCmd || (xfwm4 & xfce4-panel & xfdesktop &)) & ")
@@ -388,7 +388,7 @@ class RuntimeEngine(
                 wineDir = winePackDir,
                 dxvkDir = dxvkDir
             )
-            onBootProgress(0.65f, "Booting PRoot + Kali NetHunter XFCE4...")
+            onBootProgress(0.65f, "Booting PRoot + Ubuntu 24.04 XFCE4...")
             onLog("[PRoot] Booting $resolvedId (offline local rootfs)...")
             // launchVncWatcher is now triggered cleanly once port 5901 was verified closed first!
             launchVncWatcher(5901)

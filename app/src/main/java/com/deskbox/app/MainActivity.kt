@@ -292,7 +292,7 @@ class MainActivity : AppCompatActivity() {
         when (parts.firstOrNull()) {
             "DOWNLOAD" -> parts.getOrNull(1)?.let { pkgManager.startDownload(it) }
             "DOWNLOAD_ALL" -> {
-                val desktopId = parts.getOrNull(1) ?: "zx-kali-nethunter"
+                val desktopId = parts.getOrNull(1) ?: "zx-ubuntu-lite"
                 val isAdreno = telemetry.detectedGpuRenderer.lowercase().contains("adreno")
                 pkgManager.downloadAllTools(desktopId, isAdreno)
             }
@@ -300,7 +300,7 @@ class MainActivity : AppCompatActivity() {
             "UNINSTALL" -> parts.getOrNull(1)?.let { pkgManager.uninstallPackage(it) }
             "REFRESH_MANIFEST" -> pkgManager.refreshRemoteManifest()
             "LAUNCH_DESKTOP" -> {
-                val id = parts.getOrNull(1) ?: "zx-kali-nethunter"
+                val id = parts.getOrNull(1) ?: "zx-ubuntu-lite"
                 val cmd = parts.getOrNull(2) ?: "startxfce4"
                 val res = parts.getOrNull(3) ?: "1280x720"
                 val gpu = parts.getOrNull(4) ?: "Auto"
@@ -327,6 +327,10 @@ class MainActivity : AppCompatActivity() {
                 val audio = parts.getOrNull(9) == "1"
                 runtimeEngine.confirmInstallExe(name, stagedPath, prefix, dynarec, dxvk, shortcut, launchNow, gpu, audio)
             }
+            "CLOUD_HEALTH" -> {
+                val url = parts.getOrNull(1) ?: cloudHub.getSavedUrl()
+                cloudHub.testWorkerHealth(url)
+            }
             "CLOUD_DOWNLOAD" -> {
                 val url = parts.getOrNull(1) ?: ""
                 val fname = parts.getOrNull(2) ?: ""
@@ -339,7 +343,7 @@ class MainActivity : AppCompatActivity() {
             }
             "GH_DISPATCH" -> {
                 val repo = parts.getOrNull(1) ?: "treeklyz-afk/DeskBox"
-                val wf = parts.getOrNull(2) ?: "build-kali-lite.yml"
+                val wf = parts.getOrNull(2) ?: "build-ubuntu-lite.yml"
                 val token = parts.getOrNull(3) ?: ""
                 cloudHub.dispatchGithubWorkflow(repo, wf, token)
             }

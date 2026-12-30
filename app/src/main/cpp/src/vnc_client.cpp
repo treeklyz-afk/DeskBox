@@ -360,7 +360,7 @@ void VncClient::WorkerLoop(std::string host, int port) {
                     MarkDirtyRect(rx, ry, rw, rht);
                     if (!hasFirstFrame_.load() && rw > 0 && rht > 0) {
                         hasFirstFrame_.store(true);
-                        SetStatus("Live Kali NetHunter Desktop");
+                        SetStatus("Live Ubuntu 24.04 Desktop");
                     }
                 } else if (encType == 1) { // CopyRect (blazing fast scroll & window drag!)
                     uint8_t cr[4];
@@ -391,7 +391,7 @@ void VncClient::WorkerLoop(std::string host, int port) {
                         MarkDirtyRect(rx, ry, copyW, copyH);
                         if (!hasFirstFrame_.load()) {
                             hasFirstFrame_.store(true);
-                            SetStatus("Live Kali NetHunter Desktop");
+                            SetStatus("Live Ubuntu 24.04 Desktop");
                         }
                     }
                 } else {

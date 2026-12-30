@@ -35,9 +35,38 @@ class CloudHub(
         .followRedirects(true)
         .build()
 
-    fun getSavedUrl(): String = prefs.getString("r2_b2_url", "") ?: ""
+    fun getSavedUrl(): String = prefs.getString("r2_b2_url", "https://b2-video-hub.treeklyz.workers.dev")
+        ?.ifBlank { "https://b2-video-hub.treeklyz.workers.dev" }
+        ?: "https://b2-video-hub.treeklyz.workers.dev"
     fun getSavedRepo(): String = prefs.getString("gh_repo", "treeklyz-afk/DeskBox") ?: "treeklyz-afk/DeskBox"
-    fun getSavedWorkflow(): String = prefs.getString("gh_workflow", "build-kali-lite.yml") ?: "build-kali-lite.yml"
+    fun getSavedWorkflow(): String = prefs.getString("gh_workflow", "build-ubuntu-lite.yml") ?: "build-ubuntu-lite.yml"
+
+    fun testWorkerHealth(rawUrl: String) {
+        val base = rawUrl.trim().trimEnd('/')
+        if (!base.startsWith("http://") && !base.startsWith("https://")) {
+            onCloudUpdated("Enter a valid https:// Worker / R2 / B2 URL", "")
+            return
+        }
+        prefs.edit().putString("r2_b2_url", base).apply()
+        scope.launch {
+            runCatching {
+                onCloudUpdated("Pinging $base/health ...", "")
+                val req = Request.Builder().url("$base/health").get().build()
+                client.newCall(req).execute().use { resp ->
+                    val snippet = (resp.body?.string() ?: "").replace("\n", " ").take(90)
+                    if (resp.isSuccessful) {
+                        val msg = "Worker Online (HTTP ${resp.code}): $snippet"
+                        onLog("[Cloud] $msg")
+                        onCloudUpdated(msg, "")
+                    } else {
+                        onCloudUpdated("Worker returned HTTP ${resp.code}: ${resp.message}", "")
+                    }
+                }
+            }.onFailure { err ->
+                onCloudUpdated("Worker Error: ${err.message}", "")
+            }
+        }
+    }
 
     fun testAndDownloadFromCloud(rawUrl: String, customName: String) {
         val url = rawUrl.trim()

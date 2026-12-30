@@ -45,10 +45,10 @@ const char* GetResolutionLabel(int idx) {
 
 const char* GetThemeLabel(int idx) {
     switch (idx) {
-        case 1: return "Cyber Cyan";
+        case 1: return "Cyber Purple";
         case 2: return "Emerald Matrix";
-        case 3: return "Royal Blue";
-        default: return "ZX Purple";
+        case 3: return "Carbon Stealth";
+        default: return "Obsidian Dark";
     }
 }
 
@@ -84,7 +84,10 @@ void EngineInit(float density) {
 
     g_state.uiScale = baseScale;
     ImFontConfig fontCfg;
-    fontCfg.SizePixels = 16.0f * baseScale;
+    fontCfg.SizePixels = 17.5f * baseScale;
+    fontCfg.OversampleH = 3;
+    fontCfg.OversampleV = 2;
+    fontCfg.PixelSnapH = true;
     io.Fonts->AddFontDefault(&fontCfg);
 
     theme::ApplyDeskBoxTheme(g_state.uiScale, g_state.settings.themeIdx);
@@ -208,6 +211,14 @@ void EngineRenderFrame() {
                          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                          ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar |
                          ImGuiWindowFlags_NoScrollWithMouse);
+
+            theme::DrawDarkTextureBg(
+                ImGui::GetWindowDrawList(),
+                ImGui::GetWindowPos(),
+                ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth(),
+                       ImGui::GetWindowPos().y + ImGui::GetWindowHeight()),
+                g_state.uiScale
+            );
 
             if (g_state.showBootSplash) {
                 ui::RenderBootSplash(g_state);

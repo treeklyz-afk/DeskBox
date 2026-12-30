@@ -98,15 +98,17 @@ void RenderDesktopsTab(AppState& state, float contentHeight) {
     ImGui::BeginChild("##desktops_scroll", ImVec2(0, contentHeight), false);
 
     ImGui::SetWindowFontScale(1.28f);
-    ImGui::TextColored(theme::TextPrimary(), "Kali NetHunter Desktop");
+    ImGui::TextColored(theme::TextPrimary(), "Ubuntu 24.04 Desktop");
     ImGui::SetWindowFontScale(1.0f);
-    ImGui::TextColored(theme::TextMuted(), "Dark XFCE4 + NetHunter Tools + Wine/DXVK in 1 zx.tar.gz!");
+    ImGui::TextColored(theme::TextMuted(), "Fast Embedded Dark XFCE4 + Optional ZX Apps Pack!");
 
     ImGui::Dummy(ImVec2(0, 8.0f * s));
-    RenderDesktopCard(state, "##card_kali", "zx-kali-nethunter", "Kali Linux NetHunter (zx.tar.gz)", "startxfce4", s);
+    RenderDesktopCard(state, "##card_ubuntu", "zx-ubuntu-lite", "Ubuntu 24.04 Lite (Embedded in APK)", "startxfce4", s);
+    ImGui::Dummy(ImVec2(0, 6.0f * s));
+    RenderDesktopCard(state, "##card_apps", "zx-apps-pack", "ZX Apps Pack (Browser + Blender + GIMP + IDE)", "startxfce4", s);
     ImGui::Dummy(ImVec2(0, 6.0f * s));
     ImGui::PushTextWrapPos(ImGui::GetContentRegionAvail().x);
-    ImGui::TextColored(theme::Emerald(), "Auto-detects zx.tar in /sdcard/Download or /sdcard/DeskBox/Packs! Runs 100%% OFFLINE.");
+    ImGui::TextColored(theme::Emerald(), "Base Ubuntu runs 100%% OFFLINE from APK. Add ZX Apps Pack anytime for Browser, Blender 3D & VSCodium!");
     ImGui::PopTextWrapPos();
 
     ImGui::Dummy(ImVec2(0, 12.0f * s));
