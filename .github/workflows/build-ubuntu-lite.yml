@@ -1,0 +1,596 @@
+name: Build Ubuntu 24.04 Lite Bundle & ZX Apps Overlay (ubuntu-lite-v1)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "GitHub Release tag for Ubuntu Lite & Apps packs"
+        required: true
+        default: "ubuntu-lite-v1"
+
+permissions:
+  contents: write
+
+jobs:
+  build-ubuntu-lite:
+    name: Build Slim Ubuntu 24.04 Lite + Optional Apps Overlay (ARM64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free extra runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android 2>/dev/null || true
+          df -h
+
+      - name: Set up QEMU (arm64 emulation on x86_64 runner)
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Install packing tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pigz jq curl rsync python3 xz-utils
+
+      - name: Build Slim Ubuntu 24.04 Lite ARM64 (Target ~250-300 MB for APK Embed)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ubuntu_lite /tmp/dl packs
+          docker rm -f ubuntu-lite-build 2>/dev/null || true
+          docker run --name ubuntu-lite-build --platform linux/arm64 ubuntu:24.04 bash -c '
+            set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+
+            # Slim, blazing-fast Ubuntu 24.04 Dark XFCE4 + SVG/PNG loaders + Audio + Core CLI
+            # NO heavy apps (Chromium/Blender/VSCodium) here so embedded APK stays ~300 MB!
+            apt-get install -y --no-install-recommends \
+              xfce4-panel xfwm4 xfdesktop4 xfce4-session xfce4-settings \
+              xfce4-terminal xfce4-taskmanager thunar mousepad \
+              librsvg2-common libgdk-pixbuf-2.0-0 libgdk-pixbuf2.0-common \
+              shared-mime-info desktop-file-utils hicolor-icon-theme adwaita-icon-theme \
+              tango-icon-theme \
+              tigervnc-standalone-server x11-xserver-utils x11-utils \
+              dbus dbus-x11 curl wget ca-certificates nano \
+              fonts-dejavu-core locales sudo procps zenity xdg-utils \
+              pulseaudio pulseaudio-utils libasound2-plugins \
+              wmctrl xdotool unzip p7zip-full file jq \
+              python3 python3-pil software-properties-common
+
+            apt-get install -y --no-install-recommends libgdk-pixbuf2.0-bin || apt-get install -y --no-install-recommends gdk-pixbuf2.0-bin || true
+
+            # Strip bloat to hit ~230-300 MB compressed while keeping full apt/dpkg working
+            apt-get clean
+            rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* \
+              /usr/share/doc/* /usr/share/man/* /usr/share/info/* \
+              /usr/share/lintian/* /usr/share/backgrounds/xfce/* 2>/dev/null || true
+            find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name "en*" -exec rm -rf {} + 2>/dev/null || true
+
+            # Refresh pixbuf/SVG/MIME/icon caches
+            export GLYCIN_DISABLE_SANDBOX=i-know-the-risks
+            for loader_bin in $(find /usr/lib -name "gdk-pixbuf-query-loaders" 2>/dev/null || true); do
+              "$loader_bin" --update-cache || true
+            done
+            update-mime-database /usr/share/mime 2>/dev/null || true
+            update-desktop-database /usr/share/applications 2>/dev/null || true
+            for icdir in /usr/share/icons/*; do
+              [ -f "$icdir/index.theme" ] && gtk-update-icon-cache -f -t "$icdir" 2>/dev/null || true
+            done
+
+            mkdir -p /root/Shared_SDCard /root/Desktop /opt/deskbox/bin /opt/wine /opt/dxvk /opt/drivers/turnip/lib /tmp/.X11-unix /run/dbus
+            mkdir -p /root/.config/gtk-3.0 /root/.config/xfce4/xfconf/xfce-perchannel-xml /root/.config/xfce4/terminal /root/.config/xfce4/panel /root/.config/pulse /root/.config/autostart /usr/share/backgrounds/zx
+            chmod 1777 /tmp /tmp/.X11-unix
+
+            # Pure OLED Dark Bold Texture Wallpaper (1280x720 lightweight PNG)
+            python3 - << "PY"
+          from PIL import Image, ImageDraw
+          w, h = 1280, 720
+          img = Image.new("RGB", (w, h), (5, 7, 11))
+          d = ImageDraw.Draw(img)
+          for y in range(h):
+              t = y / float(h)
+              r = int(5 + 9 * t)
+              g = int(7 + 12 * (1.0 - abs(t - 0.45)))
+              b = int(12 + 24 * t)
+              d.line([(0, y), (w, y)], fill=(r, g, b))
+          # Subtle carbon micro-grid texture
+          for x in range(0, w, 40):
+              d.line([(x, 0), (x, h)], fill=(14, 22, 34), width=1)
+          for y in range(0, h, 40):
+              d.line([(0, y), (w, y)], fill=(14, 22, 34), width=1)
+          # Clean concentric cyan/emerald ambient rings
+          cx, cy = w // 2, h // 2
+          for rad in range(280, 40, -28):
+              c = int(20 + (280 - rad) * 0.25)
+              d.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], outline=(10, c + 30, c + 55), width=2)
+          # Subtle ZX accent emblem bar in center
+          d.rounded_rectangle([cx - 110, cy - 34, cx + 110, cy + 34], radius=16, fill=(9, 14, 22), outline=(34, 211, 238), width=2)
+          img.save("/usr/share/backgrounds/zx/ubuntu-dark-zx.png", "PNG", optimize=True)
+          PY
+            echo "/usr/share/backgrounds/zx/ubuntu-dark-zx.png" > /etc/zx-wallpaper-path
+
+            cat > /root/.config/gtk-3.0/settings.ini << "EOF"
+          [Settings]
+          gtk-theme-name=Adwaita-dark
+          gtk-icon-theme-name=Tango
+          gtk-application-prefer-dark-theme=1
+          gtk-font-name=DejaVu Sans Bold 10
+          EOF
+
+            cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml << "EOF"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xsettings" version="1.0">
+            <property name="Net" type="empty">
+              <property name="ThemeName" type="string" value="Adwaita-dark"/>
+              <property name="IconThemeName" type="string" value="Tango"/>
+            </property>
+            <property name="Xft" type="empty">
+              <property name="DPI" type="int" value="108"/>
+              <property name="Antialias" type="int" value="1"/>
+              <property name="Hinting" type="int" value="1"/>
+              <property name="RGBA" type="string" value="rgb"/>
+            </property>
+          </channel>
+          EOF
+
+            cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml << "EOF"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfwm4" version="1.0">
+            <property name="general" type="empty">
+              <property name="theme" type="string" value="Default"/>
+              <property name="use_compositing" type="bool" value="false"/>
+              <property name="shadow_under_popup" type="bool" value="false"/>
+              <property name="shadow_under_dock" type="bool" value="false"/>
+              <property name="title_font" type="string" value="DejaVu Sans Bold 9"/>
+            </property>
+          </channel>
+          EOF
+
+            cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml << "EOF"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfce4-desktop" version="1.0">
+            <property name="backdrop" type="empty">
+              <property name="screen0" type="empty">
+                <property name="monitorscreen" type="empty">
+                  <property name="workspace0" type="empty">
+                    <property name="color-style" type="int" value="0"/>
+                    <property name="image-style" type="int" value="5"/>
+                    <property name="last-image" type="string" value="/usr/share/backgrounds/zx/ubuntu-dark-zx.png"/>
+                  </property>
+                </property>
+                <property name="monitorVNC-0" type="empty">
+                  <property name="workspace0" type="empty">
+                    <property name="color-style" type="int" value="0"/>
+                    <property name="image-style" type="int" value="5"/>
+                    <property name="last-image" type="string" value="/usr/share/backgrounds/zx/ubuntu-dark-zx.png"/>
+                  </property>
+                </property>
+                <property name="monitor0" type="empty">
+                  <property name="workspace0" type="empty">
+                    <property name="color-style" type="int" value="0"/>
+                    <property name="image-style" type="int" value="5"/>
+                    <property name="last-image" type="string" value="/usr/share/backgrounds/zx/ubuntu-dark-zx.png"/>
+                  </property>
+                </property>
+              </property>
+            </property>
+            <property name="desktop-icons" type="empty">
+              <property name="style" type="int" value="2"/>
+              <property name="icon-size" type="uint" value="44"/>
+              <property name="single-click" type="bool" value="false"/>
+            </property>
+          </channel>
+          EOF
+
+            cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml << "EOF"
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfce4-panel" version="1.0">
+            <property name="configver" type="int" value="2"/>
+            <property name="panels" type="array">
+              <value type="int" value="1"/>
+              <property name="dark-mode" type="bool" value="true"/>
+              <property name="panel-1" type="empty">
+                <property name="position" type="string" value="p=6;x=0;y=0"/>
+                <property name="length" type="uint" value="100"/>
+                <property name="position-locked" type="bool" value="true"/>
+                <property name="icon-size" type="uint" value="20"/>
+                <property name="size" type="uint" value="32"/>
+                <property name="plugin-ids" type="array">
+                  <value type="int" value="1"/>
+                  <value type="int" value="2"/>
+                  <value type="int" value="3"/>
+                  <value type="int" value="4"/>
+                  <value type="int" value="5"/>
+                  <value type="int" value="6"/>
+                  <value type="int" value="7"/>
+                </property>
+              </property>
+            </property>
+            <property name="plugins" type="empty">
+              <property name="plugin-1" type="string" value="applicationsmenu">
+                <property name="button-title" type="string" value=" ZX Ubuntu "/>
+                <property name="show-button-title" type="bool" value="true"/>
+              </property>
+              <property name="plugin-2" type="string" value="launcher">
+                <property name="items" type="array">
+                  <value type="string" value="zx-panel-term.desktop"/>
+                </property>
+              </property>
+              <property name="plugin-3" type="string" value="launcher">
+                <property name="items" type="array">
+                  <value type="string" value="zx-panel-browser.desktop"/>
+                </property>
+              </property>
+              <property name="plugin-4" type="string" value="launcher">
+                <property name="items" type="array">
+                  <value type="string" value="zx-panel-files.desktop"/>
+                </property>
+              </property>
+              <property name="plugin-5" type="string" value="tasklist">
+                <property name="grouping" type="uint" value="1"/>
+                <property name="show-handle" type="bool" value="false"/>
+              </property>
+              <property name="plugin-6" type="string" value="separator">
+                <property name="expand" type="bool" value="true"/>
+                <property name="style" type="uint" value="0"/>
+              </property>
+              <property name="plugin-7" type="string" value="clock">
+                <property name="digital-time-format" type="string" value="%H:%M"/>
+              </property>
+            </property>
+          </channel>
+          EOF
+
+            mkdir -p /root/.config/xfce4/panel/launcher-2 /root/.config/xfce4/panel/launcher-3 /root/.config/xfce4/panel/launcher-4
+            printf "[Desktop Entry]\nName=Terminal\nExec=xfce4-terminal\nIcon=utilities-terminal\nType=Application\n" > /root/.config/xfce4/panel/launcher-2/zx-panel-term.desktop
+            printf "[Desktop Entry]\nName=Browser\nExec=/usr/local/bin/zx-browser\nIcon=web-browser\nType=Application\n" > /root/.config/xfce4/panel/launcher-3/zx-panel-browser.desktop
+            printf "[Desktop Entry]\nName=Files\nExec=thunar\nIcon=system-file-manager\nType=Application\n" > /root/.config/xfce4/panel/launcher-4/zx-panel-files.desktop
+
+            for svc in blueman xfce4-power-manager light-locker nm-applet gnome-keyring-pkcs11 gnome-keyring-secrets gnome-keyring-ssh at-spi-dbus-bus print-applet pulseaudio xiccd; do
+              printf "[Desktop Entry]\nHidden=true\n" > "/root/.config/autostart/${svc}.desktop"
+            done
+
+            cat > /root/.config/xfce4/terminal/terminalrc << "EOF"
+          [Configuration]
+          ColorForeground=#f1f5f9
+          ColorBackground=#05070b
+          ColorCursor=#22d3ee
+          ColorBackgroundVary=FALSE
+          FontName=DejaVu Sans Mono Bold 11
+          MiscAlwaysShowTabs=FALSE
+          MiscConfirmClose=FALSE
+          ScrollingLines=3000
+          EOF
+
+            cat > /root/.config/pulse/default.pa << "EOF"
+          load-module module-null-sink sink_name=deskbox_sink sink_properties=device.description=ZX_Audio
+          set-default-sink deskbox_sink
+          load-module module-simple-protocol-tcp source=deskbox_sink.monitor rate=44100 format=s16le channels=2 record=true port=4712 listen=127.0.0.1
+          load-module module-native-protocol-tcp auth-anonymous=1 listen=127.0.0.1 port=4713
+          EOF
+
+            cat > /usr/local/bin/zx-browser << "EOF"
+          #!/bin/sh
+          export DISPLAY="${DISPLAY:-:1}"
+          export GLYCIN_DISABLE_SANDBOX=i-know-the-risks
+          export GSK_RENDERER=cairo
+          export PULSE_SERVER=127.0.0.1
+          export XDG_RUNTIME_DIR=/tmp/runtime-root
+          if command -v chromium >/dev/null 2>&1; then
+            exec chromium --no-sandbox --disable-dev-shm-usage --disable-gpu-sandbox "$@"
+          elif command -v chromium-browser >/dev/null 2>&1 && [ "$(wc -c < $(command -v chromium-browser))" -gt 4096 ]; then
+            exec chromium-browser --no-sandbox --disable-dev-shm-usage --disable-gpu-sandbox "$@"
+          elif command -v firefox-esr >/dev/null 2>&1; then
+            export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1
+            exec firefox-esr "$@"
+          elif command -v firefox >/dev/null 2>&1; then
+            export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1
+            exec firefox "$@"
+          else
+            zenity --info --title="Browser Pack Needed" --text="Download the ZX Apps Pack (Chromium + Blender + GIMP + VSCodium)\nin ZX Desktop -> Tools, OR run:\n\n  zx-install-tools" 2>/dev/null || echo "Install zx-apps.tar.gz or run zx-install-tools"
+          fi
+          EOF
+            chmod +x /usr/local/bin/zx-browser
+
+            cat > /usr/local/bin/zx-install-tools << "EOF"
+          #!/bin/sh
+          echo "=== ZX Ubuntu On-Demand Software Installer ==="
+          echo "1) Real Browser (Firefox ESR via Mozilla PPA)"
+          echo "2) Blender 3D (Native ARM64)"
+          echo "3) GIMP Image Editor"
+          echo "4) Dev Tools (git, cmake, gcc, g++, openjdk-17-jdk)"
+          echo "5) Android SDK Command-Line Tools (for ARM64 Java/Gradle builds)"
+          echo "6) Wine Helpers (winetricks, cabextract)"
+          printf "Select pack (1-6): "
+          read choice
+          case "$choice" in
+            1)
+              apt-get update && apt-get install -y --no-install-recommends software-properties-common gnupg
+              add-apt-repository -y ppa:mozillateam/ppa
+              printf "Package: *\nPin: release o=LP-PPA-mozillateam\nPin-Priority: 1001\n" > /etc/apt/preferences.d/mozilla-firefox
+              apt-get update && apt-get install -y --no-install-recommends firefox
+              ;;
+            2) apt-get update && apt-get install -y --no-install-recommends blender ;;
+            3) apt-get update && apt-get install -y --no-install-recommends gimp ;;
+            4) apt-get update && apt-get install -y --no-install-recommends git cmake gcc g++ make openjdk-17-jdk-headless ;;
+            5) /usr/local/bin/zx-install-android-sdk ;;
+            6) apt-get update && apt-get install -y --no-install-recommends winetricks cabextract ;;
+            *) echo "Cancelled."; exit 0 ;;
+          esac
+          echo "Done! Press Enter to close."
+          read _
+          EOF
+            chmod +x /usr/local/bin/zx-install-tools
+
+            cat > /usr/local/bin/zx-install-android-sdk << "EOF"
+          #!/bin/sh
+          echo "=== Android SDK Setup (ARM64 Honest Mode) ==="
+          echo "NOTE: Google does NOT release official Linux ARM64 Android Studio IDE."
+          echo "This installs real OpenJDK 17 + Android SDK cmdline-tools + Gradle."
+          apt-get update && apt-get install -y --no-install-recommends openjdk-17-jdk-headless unzip curl git
+          mkdir -p /opt/android-sdk/cmdline-tools
+          echo "Downloading official Android cmdline-tools..."
+          curl -fSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdtools.zip
+          rm -rf /opt/android-sdk/cmdline-tools/latest /tmp/cmdextract
+          mkdir -p /tmp/cmdextract
+          unzip -q /tmp/cmdtools.zip -d /tmp/cmdextract
+          mv /tmp/cmdextract/cmdline-tools /opt/android-sdk/cmdline-tools/latest
+          rm -rf /tmp/cmdtools.zip /tmp/cmdextract
+          export ANDROID_HOME=/opt/android-sdk
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          echo "Installed at /opt/android-sdk! Press Enter to finish."
+          read _
+          EOF
+            chmod +x /usr/local/bin/zx-install-android-sdk
+
+            cat > /usr/local/bin/zx-run-exe << "EOF"
+          #!/bin/sh
+          EXE="$1"
+          if [ -z "$EXE" ]; then
+            EXE="$(zenity --file-selection --title="Select Windows .EXE / .MSI file" --file-filter="*.exe *.EXE *.msi *.MSI" 2>/dev/null || true)"
+          fi
+          [ -z "$EXE" ] && exit 0
+          WINEBIN=""
+          for c in /opt/wine/bin/wine64 /opt/wine/bin/wine /opt/wine/*/bin/wine64 /opt/wine/*/bin/wine; do
+            if [ -x "$c" ]; then WINEBIN="$c"; break; fi
+          done
+          if [ -z "$WINEBIN" ] || [ ! -x /opt/deskbox/bin/libbox64.so ]; then
+            zenity --warning --title="Wine + Box64 Setup" --text="Download Wine 11.23 (96 MB) in ZX Desktop -> Tools first!\nFile: $EXE" 2>/dev/null || echo "[ZX] Wine missing."
+            exit 1
+          fi
+          export WINEPREFIX="${WINEPREFIX:-/root/.wine}"
+          export WINEARCH=win64
+          export BOX64_DYNAREC=1
+          export BOX64_NOBANNER=1
+          export WINEDEBUG=-all
+          export PULSE_SERVER=127.0.0.1
+          export DISPLAY="${DISPLAY:-:1}"
+          mkdir -p "$WINEPREFIX"
+          case "$EXE" in
+            *.msi|*.MSI) exec /opt/deskbox/bin/libbox64.so "$WINEBIN" msiexec /i "$EXE" ;;
+            *) exec /opt/deskbox/bin/libbox64.so "$WINEBIN" "$EXE" ;;
+          esac
+          EOF
+            chmod +x /usr/local/bin/zx-run-exe
+
+            cat > /usr/share/applications/zx-wine.desktop << "EOF"
+          [Desktop Entry]
+          Name=Run Windows EXE (Wine+Box64)
+          Exec=/usr/local/bin/zx-run-exe %f
+          Type=Application
+          Terminal=false
+          Icon=system-run
+          MimeType=application/x-msdownload;application/x-ms-dos-executable;application/x-wine-extension-msp;application/x-msi;
+          Categories=System;Utility;
+          EOF
+            update-desktop-database /usr/share/applications 2>/dev/null || true
+            xdg-mime default zx-wine.desktop application/x-msdownload 2>/dev/null || true
+
+            rm -f /root/Desktop/*.desktop
+            printf "[Desktop Entry]\nName=Terminal\nExec=xfce4-terminal\nIcon=utilities-terminal\nType=Application\n" > /root/Desktop/Terminal.desktop
+            printf "[Desktop Entry]\nName=Browser\nExec=/usr/local/bin/zx-browser\nIcon=web-browser\nType=Application\n" > /root/Desktop/Browser.desktop
+            printf "[Desktop Entry]\nName=Phone Storage\nExec=thunar /root/Shared_SDCard\nIcon=folder\nType=Application\n" > /root/Desktop/Phone_Storage.desktop
+            printf "[Desktop Entry]\nName=Run EXE (Wine)\nExec=/usr/local/bin/zx-run-exe\nIcon=system-run\nType=Application\n" > /root/Desktop/Run_EXE.desktop
+            printf "[Desktop Entry]\nName=Install Apps\nExec=xfce4-terminal -e /usr/local/bin/zx-install-tools\nIcon=applications-development\nType=Application\n" > /root/Desktop/Install_Apps.desktop
+            printf "[Desktop Entry]\nName=Task Manager\nExec=xfce4-taskmanager\nIcon=utilities-system-monitor\nType=Application\n" > /root/Desktop/Task_Manager.desktop
+            chmod +x /root/Desktop/*.desktop
+
+            cat > /root/.xstartup << "EOF"
+          #!/bin/sh
+          unset SESSION_MANAGER
+          unset DBUS_SESSION_BUS_ADDRESS
+          export XDG_RUNTIME_DIR=/tmp/runtime-root
+          export GLYCIN_DISABLE_SANDBOX=i-know-the-risks
+          export GSK_RENDERER=cairo
+          export GDK_BACKEND=x11
+          export QT_X11_NO_MITSHM=1
+          export NO_AT_BRIDGE=1
+          export DISABLE_AT_SPI=1
+          export PULSE_SERVER=127.0.0.1
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          exec dbus-run-session -- startxfce4
+          EOF
+            chmod +x /root/.xstartup
+          '
+
+          echo "=== Committing base image for optional zx-apps overlay diff ==="
+          docker commit ubuntu-lite-build zx-ubuntu-base:latest
+
+          echo "=== Exporting slim Ubuntu Lite rootfs ==="
+          docker export ubuntu-lite-build | sudo tar -x -C /tmp/ubuntu_lite
+          docker rm -f ubuntu-lite-build
+
+          echo "=== Baking PRoot networking files after docker export ==="
+          printf "hosts: files dns\nnetworks: files\npasswd: files\ngroup: files\nshadow: files\n" | sudo tee /tmp/ubuntu_lite/etc/nsswitch.conf >/dev/null
+          printf "127.0.0.1 localhost zx-ubuntu\n::1 localhost ip6-localhost ip6-loopback\n" | sudo tee /tmp/ubuntu_lite/etc/hosts >/dev/null
+          printf "options timeout:2 attempts:2 single-request-reopen\nnameserver 8.8.8.8\nnameserver 1.1.1.1\nnameserver 9.9.9.9\n" | sudo tee /tmp/ubuntu_lite/etc/resolv.conf >/dev/null
+          echo "zx-ubuntu" | sudo tee /tmp/ubuntu_lite/etc/hostname >/dev/null
+
+          echo "=== Packing zx-ubuntu-lite.tar.gz (target ~220-300 MB!) ==="
+          sudo rm -rf /tmp/ubuntu_lite/run/systemd/dissect-root /tmp/ubuntu_lite/tmp/* /tmp/ubuntu_lite/var/tmp/* 2>/dev/null || true
+          sudo tar --exclude='./run/systemd/dissect-root' --warning=no-file-ignored -cf - -C /tmp/ubuntu_lite . | pigz -9 > packs/zx-ubuntu-lite.tar.gz
+          ls -lh packs/zx-ubuntu-lite.tar.gz
+
+      - name: Build Optional ZX Apps Overlay Pack (Chromium/Firefox + Blender + GIMP + VSCodium + Dev)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ubuntu_apps /tmp/apps_overlay
+          docker rm -f ubuntu-apps-build 2>/dev/null || true
+          docker run --name ubuntu-apps-build --platform linux/arm64 zx-ubuntu-base:latest bash -c '
+            set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+
+            # Real Browser (try xtradeb Chromium first, fallback cleanly to Mozilla Firefox DEB)
+            INSTALLED_BROWSER="none"
+            if add-apt-repository -y ppa:xtradeb/apps && apt-get update && apt-get install -y --no-install-recommends chromium; then
+              INSTALLED_BROWSER="chromium"
+            else
+              echo "xtradeb chromium unavailable, installing real Firefox DEB from Mozilla PPA..."
+              add-apt-repository -y ppa:mozillateam/ppa || true
+              printf "Package: *\nPin: release o=LP-PPA-mozillateam\nPin-Priority: 1001\n" > /etc/apt/preferences.d/mozilla-firefox
+              apt-get update
+              apt-get install -y --no-install-recommends firefox || true
+              INSTALLED_BROWSER="firefox"
+            fi
+            echo "Browser installed: $INSTALLED_BROWSER"
+
+            # Native ARM64 Creative + Dev Suite (Blender, GIMP, Git, CMake, OpenJDK 17)
+            apt-get install -y --no-install-recommends \
+              blender gimp git cmake openjdk-17-jdk-headless
+
+            # VSCodium ARM64 (lightweight VS Code build, native aarch64!)
+            mkdir -p /opt/vscodium
+            CODIUM_URL="$(curl -fsSL https://api.github.com/repos/VSCodium/vscodium/releases/latest | jq -r ".assets[] | select(.name | test(\"VSCodium-linux-arm64-.*\\\\.tar\\\\.gz$\")) | .browser_download_url" | head -n 1 || true)"
+            if [ -n "$CODIUM_URL" ] && [ "$CODIUM_URL" != "null" ]; then
+              curl -fSL "$CODIUM_URL" -o /tmp/codium.tar.gz && tar -xzf /tmp/codium.tar.gz -C /opt/vscodium && rm -f /tmp/codium.tar.gz || true
+              ln -sf /opt/vscodium/bin/codium /usr/local/bin/codium || true
+            fi
+
+            # Desktop shortcuts for installed heavy apps
+            if [ "$INSTALLED_BROWSER" = "chromium" ]; then
+              printf "[Desktop Entry]\nName=Chromium\nExec=/usr/local/bin/zx-browser\nIcon=chromium\nType=Application\n" > /root/Desktop/Chromium.desktop
+            else
+              printf "[Desktop Entry]\nName=Firefox\nExec=/usr/local/bin/zx-browser\nIcon=firefox\nType=Application\n" > /root/Desktop/Firefox.desktop
+            fi
+            printf "[Desktop Entry]\nName=Blender 3D\nExec=env LIBGL_ALWAYS_SOFTWARE=1 blender\nIcon=blender\nType=Application\n" > /root/Desktop/Blender.desktop
+            printf "[Desktop Entry]\nName=GIMP\nExec=gimp\nIcon=gimp\nType=Application\n" > /root/Desktop/GIMP.desktop
+            if [ -x /opt/vscodium/bin/codium ]; then
+              printf "[Desktop Entry]\nName=VSCodium IDE\nExec=/opt/vscodium/codium --no-sandbox --disable-gpu-sandbox\nIcon=/opt/vscodium/resources/app/resources/linux/code.png\nType=Application\n" > /root/Desktop/VSCodium.desktop
+            fi
+            printf "[Desktop Entry]\nName=Android SDK Setup\nExec=xfce4-terminal -e /usr/local/bin/zx-install-android-sdk\nIcon=applications-development\nType=Application\n" > /root/Desktop/Android_SDK.desktop
+            chmod +x /root/Desktop/*.desktop
+
+            # Clean apt caches and strip docs/man/locales
+            apt-get clean
+            rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* \
+              /usr/share/doc/* /usr/share/man/* /usr/share/info/* 2>/dev/null || true
+            find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name "en*" -exec rm -rf {} + 2>/dev/null || true
+            update-desktop-database /usr/share/applications 2>/dev/null || true
+            ldconfig || true
+          '
+
+          echo "=== Exporting full apps rootfs & computing clean overlay diff ==="
+          docker export ubuntu-apps-build | sudo tar -x -C /tmp/ubuntu_apps
+          docker rm -f ubuntu-apps-build
+
+          # Use rsync --compare-dest against base rootfs to produce ONLY new/modified overlay files!
+          sudo rsync -a --compare-dest=/tmp/ubuntu_lite/ /tmp/ubuntu_apps/ /tmp/apps_overlay/
+          sudo rm -rf /tmp/apps_overlay/run/systemd/dissect-root /tmp/apps_overlay/tmp/* /tmp/apps_overlay/var/tmp/* \
+            /tmp/apps_overlay/etc/hosts /tmp/apps_overlay/etc/resolv.conf /tmp/apps_overlay/etc/nsswitch.conf /tmp/apps_overlay/etc/hostname 2>/dev/null || true
+          sudo find /tmp/apps_overlay -type d -empty -delete 2>/dev/null || true
+
+          echo "=== Packing zx-apps.tar.gz overlay ==="
+          sudo tar --warning=no-file-ignored -cf - -C /tmp/apps_overlay . | pigz -9 > packs/zx-apps.tar.gz
+          sudo rm -rf /tmp/ubuntu_apps /tmp/apps_overlay /tmp/ubuntu_lite
+
+          echo "=== Fetching optional Wine 11.23 (96 MB) ==="
+          curl -fSL "https://github.com/Kron4ek/Wine-Builds/releases/download/11.23/wine-11.23-amd64.tar.xz" -o packs/wine.tar.xz
+          ls -lh packs/
+
+      - name: Generate manifest with exact SHA-256
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          from datetime import date
+
+          def sha(p):
+              h = hashlib.sha256()
+              with open(p, "rb") as f:
+                  for c in iter(lambda: f.read(1024 * 1024), b""):
+                      h.update(c)
+              return h.hexdigest()
+
+          tag = "${{ inputs.release_tag }}"
+          ub_mb = max(1, round(os.path.getsize("packs/zx-ubuntu-lite.tar.gz") / (1024 * 1024)))
+          apps_mb = max(1, round(os.path.getsize("packs/zx-apps.tar.gz") / (1024 * 1024)))
+          wine_mb = max(1, round(os.path.getsize("packs/wine.tar.xz") / (1024 * 1024)))
+          manifest = {
+              "schema_version": 1,
+              "updated_at": date.today().isoformat(),
+              "repo": "treeklyz-afk/DeskBox",
+              "release_tag": tag,
+              "packages": [
+                  {
+                      "id": "zx-ubuntu-lite",
+                      "name": "Ubuntu 24.04 Lite (Bundled in APK)",
+                      "category": "desktop",
+                      "description": "Fast-boot Ubuntu 24.04 Dark XFCE4 + Audio + Icons + Core CLI + EXE Launcher (embedded directly in APK!).",
+                      "version": "5.0.0",
+                      "size_mb": ub_mb,
+                      "archive_type": "tar.gz",
+                      "sha256": sha("packs/zx-ubuntu-lite.tar.gz"),
+                      "url": f"https://github.com/treeklyz-afk/DeskBox/releases/download/{tag}/zx-ubuntu-lite.tar.gz",
+                      "recommended": True,
+                      "install_subdir": "containers/ubuntu",
+                      "desktop_cmd": "startxfce4"
+                  },
+                  {
+                      "id": "zx-apps-pack",
+                      "name": "ZX Apps Pack (Browser + Blender + GIMP + IDE)",
+                      "category": "desktop",
+                      "description": "Optional overlay: Real Browser (Chromium/Firefox), Blender 3D, GIMP, VSCodium IDE, Git, CMake & Android SDK Setup.",
+                      "version": "5.0.0",
+                      "size_mb": apps_mb,
+                      "archive_type": "tar.gz",
+                      "sha256": sha("packs/zx-apps.tar.gz"),
+                      "url": f"https://github.com/treeklyz-afk/DeskBox/releases/download/{tag}/zx-apps.tar.gz",
+                      "recommended": True,
+                      "install_subdir": "containers/ubuntu",
+                      "desktop_cmd": "startxfce4"
+                  },
+                  {
+                      "id": "wine-box64-exe",
+                      "name": "Wine 11.23 + Box64 (.EXE Support)",
+                      "category": "windows",
+                      "description": "Optional 96 MB Windows .exe/.msi runtime (download only when running Windows apps!).",
+                      "version": "11.23",
+                      "size_mb": wine_mb,
+                      "archive_type": "tar.xz",
+                      "sha256": sha("packs/wine.tar.xz"),
+                      "url": f"https://github.com/treeklyz-afk/DeskBox/releases/download/{tag}/wine.tar.xz",
+                      "recommended": False,
+                      "install_subdir": "runtimes/wine-box64",
+                      "desktop_cmd": "wine64 explorer"
+                  }
+              ]
+          }
+          with open("packs/packages-manifest.json", "w") as out:
+              json.dump(manifest, out, indent=2)
+          print(json.dumps(manifest, indent=2))
+          PY
+
+      - name: Publish Ubuntu Lite & Apps packs to GitHub Release (${{ inputs.release_tag }})
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "ZX Ubuntu 24.04 Lite & Apps Pack ($TAG)" \
+              --notes "Slim ARM64 Ubuntu 24.04 Lite (zx-ubuntu-lite.tar.gz, embedded in APK) + Optional ZX Apps Overlay (zx-apps.tar.gz: Chromium/Firefox, Blender 3D, GIMP, VSCodium IDE, Dev & Android SDK helper) + Optional Wine 11.23 (wine.tar.xz)."
+          gh release upload "$TAG" packs/* --clobber
