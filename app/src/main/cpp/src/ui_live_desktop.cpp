@@ -97,11 +97,11 @@ void RenderModals(AppState& state) {
         ImGui::Begin("##about_modal", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
         ImGui::SetWindowFontScale(1.22f);
-        ImGui::TextColored(p.accent, "ZX Desktop OS v3.0.0");
+        ImGui::TextColored(p.accent, "ZX Desktop OS v3.1.0");
         ImGui::SetWindowFontScale(1.0f);
-        ImGui::TextColored(p.emerald, "Kali Linux NetHunter | ZX Studio");
+        ImGui::TextColored(p.emerald, "Kali NetHunter + RE + Wine | ZX Studio");
         ImGui::Separator();
-        ImGui::TextWrapped("1-File Kali NetHunter Dark Desktop (zx.tar.gz)\nAuto-Detect Local zx.tar + Zero Black Screen Boot\nFixed PRoot Net + Live Audio + Wine/DXVK + Zoom\nDevice: %s (%s)",
+        ImGui::TextWrapped("Fixed Icons/Wallpaper (glycin + librsvg2-common)\nFast Boot + Clean Exit (Zero Zombie Xvnc)\nKali + RE Tools + Wine 11.23/Box64/DXVK\nDevice: %s (%s)",
                            state.telemetry.deviceModel.c_str(), state.telemetry.abi.c_str());
         ImGui::Dummy(ImVec2(0, 10.0f * s));
         if (ImGui::Button("Close", ImVec2(-1.0f, 38.0f * s))) {

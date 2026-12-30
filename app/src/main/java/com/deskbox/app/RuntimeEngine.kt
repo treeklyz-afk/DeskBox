@@ -119,7 +119,7 @@ class RuntimeEngine(
         val installed = packageManager.isInstalled(resolvedId) && rootfsDir?.exists() == true
 
         // Stop any previous dangling process WITHOUT kicking user out of Desktop screen
-        activeProcess?.let { runCatching { it.destroy() } }
+        activeProcess?.let { runCatching { it.destroyForcibly() } }
         activeProcess = null
         onVncDisconnect()
 
@@ -133,7 +133,11 @@ class RuntimeEngine(
         onLog("[Boot] Installed=$installed | Res=$resolution | GPU=$gpuMode | Box64=$box64Dynarec")
 
         scope.launch {
-            onBootProgress(0.10f, "Checking offline Kali NetHunter files...")
+            onBootProgress(0.08f, "Cleaning previous display session...")
+            killStaleLinuxProcesses(rootfsDir)
+            waitPortClosed(5901, 1500L)
+
+            onBootProgress(0.16f, "Checking offline Kali NetHunter files...")
             val prootBin = File(context.applicationInfo.nativeLibraryDir, "libproot.so")
             val sharedDir = File(Environment.getExternalStorageDirectory(), "DeskBox").apply { mkdirs() }
             val winePackDir = packageManager.getInstallDir("wine-box64-exe")?.takeIf { it.exists() }
@@ -153,7 +157,7 @@ class RuntimeEngine(
             val realRes = if (resolution.contains("x")) resolution else "1280x720"
             val sessionCmd = desktopCmd.ifBlank { "startxfce4" }
 
-            onBootProgress(0.25f, "Configuring live DNS, Kali-Dark & Firefox...")
+            onBootProgress(0.28f, "Configuring live DNS, Kali-Dark & glycin fix...")
             ensureLinuxNetworkFiles(rootfsDir)
             applyLinuxPolishConfigs(rootfsDir)
 
@@ -163,19 +167,23 @@ class RuntimeEngine(
                 audioBridge.stop()
             }
 
-            onBootProgress(0.45f, "Starting Xtigervnc HD display ($realRes)...")
+            onBootProgress(0.45f, "Starting fast Xtigervnc display ($realRes)...")
 
             val hasKaliDark = File(rootfsDir, "usr/share/themes/Kali-Dark").exists()
             val gtkThemeEnv = if (hasKaliDark) "Kali-Dark" else "Adwaita:dark"
 
             val bootScript = buildString {
-                append("rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true; ")
+                append("rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 /tmp/runtime-root/* 2>/dev/null || true; ")
                 append("mkdir -p /tmp/.X11-unix /tmp/runtime-root /run/dbus /dev/shm /etc/profile.d; ")
                 append("chmod 1777 /tmp /tmp/.X11-unix /dev/shm 2>/dev/null || true; ")
                 append("chmod 700 /tmp/runtime-root 2>/dev/null || true; ")
                 append("[ -s /etc/machine-id ] || dbus-uuidgen > /etc/machine-id 2>/dev/null || echo '0123456789abcdef0123456789abcdef' > /etc/machine-id; ")
                 append("export XDG_RUNTIME_DIR=/tmp/runtime-root; ")
                 append("export XDG_SESSION_TYPE=x11; ")
+                append("export GLYCIN_DISABLE_SANDBOX=i-know-the-risks; ")
+                append("export GSK_RENDERER=cairo; ")
+                append("export GDK_BACKEND=x11; ")
+                append("export DISABLE_AT_SPI=1; ")
                 append("export NO_AT_BRIDGE=1; ")
                 append("export QT_X11_NO_MITSHM=1; ")
                 append("export GDK_CORE_DEVICE_EVENTS=1; ")
@@ -190,6 +198,10 @@ class RuntimeEngine(
                 append("cat > /etc/profile.d/deskbox.sh << 'EOF'\n")
                 append("export DISPLAY=:1\n")
                 append("export XDG_RUNTIME_DIR=/tmp/runtime-root\n")
+                append("export GLYCIN_DISABLE_SANDBOX=i-know-the-risks\n")
+                append("export GSK_RENDERER=cairo\n")
+                append("export GDK_BACKEND=x11\n")
+                append("export DISABLE_AT_SPI=1\n")
                 append("export QT_X11_NO_MITSHM=1\n")
                 append("export NO_AT_BRIDGE=1\n")
                 append("export MOZ_DISABLE_CONTENT_SANDBOX=1\n")
@@ -201,33 +213,31 @@ class RuntimeEngine(
                 append("export PATH=/opt/deskbox/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n")
                 append("EOF\n")
                 append("chmod +x /etc/profile.d/deskbox.sh 2>/dev/null || true; ")
-                if (audioEnabled) {
-                    append("if command -v pulseaudio >/dev/null 2>&1; then ")
-                    append("  pulseaudio --kill 2>/dev/null || true; ")
-                    append("  pulseaudio --start --exit-idle-time=-1 --disable-shm=true -n -F /root/.config/pulse/default.pa >/dev/null 2>&1 || true; ")
-                    append("  echo '[Audio] PulseAudio started on 127.0.0.1:4712'; ")
-                    append("fi; ")
-                }
                 append("VNCBIN=\$(command -v Xtigervnc || command -v Xvnc || true); ")
                 append("if [ -z \"\$VNCBIN\" ]; then ")
                 append("  echo '[Error] Xtigervnc/Xvnc missing inside rootfs. Re-extract zx.tar.gz.'; ")
                 append("  exit 127; ")
                 append("fi; ")
-                append("echo \"[ZX] Booting HD display \$VNCBIN :1 ($realRes)...\"; ")
-                append("\$VNCBIN :1 -geometry $realRes -depth 24 -rfbport 5901 -SecurityTypes None -localhost=yes -nolisten tcp -pn -br -noreset -AlwaysShared & ")
+                append("echo \"[ZX] Booting fast display \$VNCBIN :1 ($realRes)...\"; ")
+                append("\$VNCBIN :1 -geometry $realRes -depth 24 -rfbport 5901 -SecurityTypes None -localhost=yes -nolisten tcp -pn -br -noreset -AlwaysShared -deferupdate 10 & ")
                 append("VNC_PID=\$!; ")
-                append("for i in \$(seq 1 40); do ")
+                append("for i in \$(seq 1 60); do ")
                 append("  [ -S /tmp/.X11-unix/X1 ] && break; ")
-                append("  sleep 0.08; ")
+                append("  sleep 0.04; ")
                 append("done; ")
                 append("command -v xsetroot >/dev/null 2>&1 && xsetroot -solid '#080D18' 2>/dev/null || true; ")
-                append("command -v xrdb >/dev/null 2>&1 && printf 'Xft.dpi: 110\\nXft.antialias: 1\\nXft.hinting: 1\\n' | xrdb -merge 2>/dev/null || true; ")
+                append("command -v xrdb >/dev/null 2>&1 && printf 'Xft.dpi: 108\\nXft.antialias: 1\\nXft.hinting: 1\\n' | xrdb -merge 2>/dev/null || true; ")
+                if (audioEnabled) {
+                    append("(command -v pulseaudio >/dev/null 2>&1 && pulseaudio --start --exit-idle-time=-1 --disable-shm=true -n -F /root/.config/pulse/default.pa >/dev/null 2>&1 && echo '[Audio] PulseAudio started on 127.0.0.1:4712') & ")
+                }
                 append("echo \"[ZX] Launching Kali NetHunter session: $sessionCmd...\"; ")
                 append("unset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS; ")
-                append("if command -v dbus-launch >/dev/null 2>&1; then ")
-                append("  (dbus-launch --exit-with-session $sessionCmd || startxfce4 || openbox || xterm) & ")
+                append("if command -v dbus-run-session >/dev/null 2>&1; then ")
+                append("  (dbus-run-session -- $sessionCmd || (xfwm4 & xfce4-panel & xfdesktop &)) & ")
+                append("elif command -v dbus-launch >/dev/null 2>&1; then ")
+                append("  (dbus-launch --exit-with-session $sessionCmd || (xfwm4 & xfce4-panel & xfdesktop &)) & ")
                 append("else ")
-                append("  ($sessionCmd || startxfce4 || openbox || xterm) & ")
+                append("  ($sessionCmd || openbox || xterm) & ")
                 append("fi; ")
                 append("echo \"[ZX] Display ready (PID \$VNC_PID). Connecting...\"; ")
                 append("wait \$VNC_PID")
@@ -246,6 +256,7 @@ class RuntimeEngine(
             )
             onBootProgress(0.65f, "Booting PRoot + Kali NetHunter XFCE4...")
             onLog("[PRoot] Booting $resolvedId (offline local rootfs)...")
+            // launchVncWatcher is now triggered cleanly once port 5901 was verified closed first!
             launchVncWatcher(5901)
             runManagedProcess(cmd, buildRuntimeEnv(rootfsDir, gpuMode, box64Dynarec, false))
         }
@@ -254,7 +265,7 @@ class RuntimeEngine(
     private fun applyLinuxPolishConfigs(rootfsDir: File) {
         runCatching {
             val hasKaliDark = File(rootfsDir, "usr/share/themes/Kali-Dark").exists()
-            val hasFlatRemix = File(rootfsDir, "usr/share/icons/Flat-Remix-Blue-Dark").exists()
+            val hasFlatRemix = File(rootfsDir, "usr/share/icons/Flat-Remix-Blue-Dark/index.theme").exists()
             val hasKaliWm = File(rootfsDir, "usr/share/themes/Kali-Dark/xfwm4").exists()
             val gtkTheme = if (hasKaliDark) "Kali-Dark" else "Adwaita-dark"
             val iconTheme = if (hasFlatRemix) "Flat-Remix-Blue-Dark" else "Adwaita"
@@ -273,7 +284,7 @@ class RuntimeEngine(
     <property name="IconThemeName" type="string" value="$iconTheme"/>
   </property>
   <property name="Xft" type="empty">
-    <property name="DPI" type="int" value="110"/>
+    <property name="DPI" type="int" value="108"/>
     <property name="Antialias" type="int" value="1"/>
     <property name="Hinting" type="int" value="1"/>
     <property name="RGBA" type="string" value="rgb"/>
@@ -296,6 +307,61 @@ class RuntimeEngine(
 """
             val xfwmFile = File(xfconfDir, "xfwm4.xml")
             if (!xfwmFile.exists() || xfwmFile.readText() != xfwmXml) xfwmFile.writeText(xfwmXml)
+
+            // Ensure desktop wallpaper points to verified local PNG (avoids xfdesktop-ERROR on missing images)
+            val wpRecord = File(rootfsDir, "etc/zx-wallpaper-path")
+            val wpPath = if (wpRecord.exists()) wpRecord.readText().trim()
+                         else "/usr/share/backgrounds/zx/kali-dark-default.png"
+            val wpFileHost = File(rootfsDir, wpPath.removePrefix("/"))
+            if (wpFileHost.exists()) {
+                val deskXml = """<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-desktop" version="1.0">
+  <property name="backdrop" type="empty">
+    <property name="screen0" type="empty">
+      <property name="monitorscreen" type="empty">
+        <property name="workspace0" type="empty">
+          <property name="color-style" type="int" value="0"/>
+          <property name="image-style" type="int" value="5"/>
+          <property name="last-image" type="string" value="$wpPath"/>
+        </property>
+      </property>
+      <property name="monitorVNC-0" type="empty">
+        <property name="workspace0" type="empty">
+          <property name="color-style" type="int" value="0"/>
+          <property name="image-style" type="int" value="5"/>
+          <property name="last-image" type="string" value="$wpPath"/>
+        </property>
+      </property>
+      <property name="monitor0" type="empty">
+        <property name="workspace0" type="empty">
+          <property name="color-style" type="int" value="0"/>
+          <property name="image-style" type="int" value="5"/>
+          <property name="last-image" type="string" value="$wpPath"/>
+        </property>
+      </property>
+    </property>
+  </property>
+  <property name="desktop-icons" type="empty">
+    <property name="style" type="int" value="2"/>
+    <property name="icon-size" type="uint" value="44"/>
+    <property name="single-click" type="bool" value="false"/>
+  </property>
+</channel>
+"""
+                val deskFile = File(xfconfDir, "xfce4-desktop.xml")
+                if (!deskFile.exists() || deskFile.readText() != deskXml) deskFile.writeText(deskXml)
+            }
+
+            // Disable slow/failing background daemons for instant desktop startup
+            val autoDir = File(rootfsDir, "root/.config/autostart").apply { mkdirs() }
+            for (svc in listOf(
+                "blueman", "xfce4-power-manager", "light-locker", "nm-applet",
+                "gnome-keyring-pkcs11", "gnome-keyring-secrets", "gnome-keyring-ssh",
+                "at-spi-dbus-bus", "print-applet", "pulseaudio", "xiccd"
+            )) {
+                val f = File(autoDir, "$svc.desktop")
+                if (!f.exists()) f.writeText("[Desktop Entry]\nHidden=true\n")
+            }
 
             val termDir = File(rootfsDir, "root/.config/xfce4/terminal").apply { mkdirs() }
             val termRc = "[Configuration]\nColorForeground=#e6edf7\nColorBackground=#080d18\nColorCursor=#38bdf8\nColorBackgroundVary=FALSE\nFontName=DejaVu Sans Mono 11\nMiscAlwaysShowTabs=FALSE\nMiscConfirmClose=FALSE\nScrollingLines=3000\n"
@@ -557,16 +623,47 @@ fi
         audioBridge.stop()
         onVncDisconnect()
         activeProcess?.let { proc ->
-            runCatching { proc.destroy() }
+            runCatching { proc.destroyForcibly() }
             activeProcess = null
         }
+        val activeRootfs = packageManager.getInstalledDesktopId()?.let { packageManager.getInstallDir(it) }
+        killStaleLinuxProcesses(activeRootfs)
         releaseWakeLock()
         if (isRunning) {
-            onLog("[Runtime] Returned to Home UI from: $activeSessionName")
+            onLog("[Runtime] Cleanly stopped session: $activeSessionName")
         }
         isRunning = false
         activeSessionName = ""
         onSessionChanged(false, "")
+    }
+
+    private fun killStaleLinuxProcesses(rootfsDir: File?) {
+        runCatching {
+            val killCmd = "pkill -9 -f '[X]tigervnc|[X]vnc|[x]fce4-session|[x]fdesktop|[x]fce4-panel|[x]fwm4|[x]fsettingsd|[d]bus-daemon|[p]ulseaudio|[l]ibproot.so' 2>/dev/null || true"
+            ProcessBuilder("/system/bin/sh", "-c", killCmd)
+                .redirectErrorStream(true)
+                .start()
+                .waitFor()
+        }
+        if (rootfsDir != null) {
+            runCatching { File(rootfsDir, "tmp/.X1-lock").delete() }
+            runCatching { File(rootfsDir, "tmp/.X11-unix/X1").delete() }
+            runCatching { File(rootfsDir, "tmp/.X11-unix/X0").delete() }
+        }
+    }
+
+    private fun waitPortClosed(port: Int, maxWaitMs: Long) {
+        val deadline = System.currentTimeMillis() + maxWaitMs
+        while (System.currentTimeMillis() < deadline) {
+            val stillOpen = runCatching {
+                Socket().use { s ->
+                    s.connect(InetSocketAddress("127.0.0.1", port), 120)
+                    true
+                }
+            }.getOrDefault(false)
+            if (!stillOpen) return
+            Thread.sleep(100L)
+        }
     }
 
     private fun acquireWakeLock() {
@@ -601,6 +698,10 @@ fi
             append("export HOME=/root; ")
             append("export DISPLAY=:1; ")
             append("export LANG=C.UTF-8; ")
+            append("export GLYCIN_DISABLE_SANDBOX=i-know-the-risks; ")
+            append("export GSK_RENDERER=cairo; ")
+            append("export GDK_BACKEND=x11; ")
+            append("export DISABLE_AT_SPI=1; ")
             append("export QT_X11_NO_MITSHM=1; ")
             append("export NO_AT_BRIDGE=1; ")
             append("export MOZ_DISABLE_CONTENT_SANDBOX=1; ")
@@ -685,7 +786,9 @@ fi
             val exitCode = proc.waitFor()
             onLog("[Runtime] PRoot exited (code $exitCode). Tap Retry Boot or Exit.")
         }.onFailure { err ->
-            onLog("[Runtime Error] ${err.message}")
+            if (isRunning) {
+                onLog("[Runtime Error] ${err.message}")
+            }
         }.also {
             activeProcess = null
             releaseWakeLock()

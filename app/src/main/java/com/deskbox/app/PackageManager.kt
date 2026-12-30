@@ -48,7 +48,7 @@ class PackageManager(
 
     companion object {
         const val RELEASE_MANIFEST_URL =
-            "https://github.com/treeklyz-afk/DeskBox/releases/download/kali-nethunter-v1/packages-manifest.json"
+            "https://github.com/treeklyz-afk/DeskBox/releases/download/kali-nethunter-v2/packages-manifest.json"
         const val FALLBACK_MANIFEST_URL =
             "https://raw.githubusercontent.com/treeklyz-afk/DeskBox/main/manifests/packages-manifest.json"
         private const val MAX_RETRIES = 3
@@ -148,14 +148,27 @@ class PackageManager(
         }
     }
 
-    private fun isTrulyInstalledOnDisk(id: String, installDir: File, persisted: Set<String>): Boolean {
+    private fun isTrulyInstalledOnDisk(
+        id: String,
+        installDir: File,
+        persisted: Set<String>,
+        expectedVersion: String = ""
+    ): Boolean {
         val marker = File(installDir, ".deskbox_installed")
-        if (marker.exists() && installDir.exists()) return true
+        if (marker.exists() && installDir.exists()) {
+            if (id == "zx-kali-nethunter" && expectedVersion.isNotBlank()) {
+                val installedVer = runCatching { marker.readText().trim() }.getOrDefault("")
+                if (installedVer.isNotBlank() && installedVer != expectedVersion && installedVer != "verified") {
+                    return false
+                }
+            }
+            return true
+        }
         if (persisted.contains(id) && installDir.exists()) {
             // Check non-empty rootfs/runtime directory
             val children = installDir.list()
             if (children != null && children.isNotEmpty()) {
-                runCatching { marker.writeText("verified") }
+                runCatching { marker.writeText(expectedVersion.ifBlank { "verified" }) }
                 return true
             }
         }
@@ -181,7 +194,7 @@ class PackageManager(
                         val body = resp.body?.string() ?: return@runCatching false
                         // Cache latest manifest locally for future offline boots!
                         runCatching { File(context.filesDir, "cached_manifest.json").writeText(body) }
-                        val label = if (url == RELEASE_MANIFEST_URL) "kali-nethunter-v1" else "github"
+                        val label = if (url == RELEASE_MANIFEST_URL) "kali-nethunter-v2" else "github"
                         parseAndApplyManifest(body, label)
                         true
                     }
@@ -236,6 +249,7 @@ class PackageManager(
             val o = arr.getJSONObject(i)
             val id = o.optString("id")
             val subdir = o.optString("install_subdir")
+            val ver = o.optString("version")
             val installDir = File(context.filesDir, subdir)
             val active = activeJobs.containsKey(id)
 
@@ -246,13 +260,13 @@ class PackageManager(
                 continue
             }
 
-            val installed = isTrulyInstalledOnDisk(id, installDir, persisted)
+            val installed = isTrulyInstalledOnDisk(id, installDir, persisted, ver)
             val item = PackageItem(
                 id = id,
                 name = o.optString("name"),
                 category = o.optString("category"),
                 description = o.optString("description"),
-                version = o.optString("version"),
+                version = ver,
                 sizeMb = o.optInt("size_mb", 0),
                 archiveType = o.optString("archive_type", "tar.gz"),
                 sha256 = o.optString("sha256", ""),

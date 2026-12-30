@@ -1,19 +1,19 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-29",
+  "updated_at": "2026-12-30",
   "repo": "treeklyz-afk/DeskBox",
-  "release_tag": "kali-nethunter-v1",
+  "release_tag": "kali-nethunter-v2",
   "packages": [
     {
       "id": "zx-kali-nethunter",
       "name": "Kali Linux NetHunter (zx.tar.gz)",
       "category": "desktop",
-      "description": "Complete Dark Kali NetHunter XFCE4 + Firefox (Net Fixed) + Audio + Wine 11.23 + DXVK + GPU + CLI Tools.",
-      "version": "3.0.0",
-      "size_mb": 793,
+      "description": "Fixed Kali Dark XFCE4 + Icons/Wallpaper + RE/Kali Tools + Firefox (Net Fixed) + Audio + Wine 11.23 + DXVK.",
+      "version": "3.1.0",
+      "size_mb": 1429,
       "archive_type": "tar.gz",
-      "sha256": "54af5f87f2c78db6ec003d34455b6f0cadecae6485c7ce6945abe27b460f3106",
-      "url": "https://github.com/treeklyz-afk/DeskBox/releases/download/kali-nethunter-v1/zx.tar.gz",
+      "sha256": "fbd54d78742e711d99f2b4c9ba4af816a06282d02c98b2c6c37440339d947d7c",
+      "url": "https://github.com/treeklyz-afk/DeskBox/releases/download/kali-nethunter-v2/zx.tar.gz",
       "recommended": true,
       "install_subdir": "containers/kali-nethunter",
       "desktop_cmd": "startxfce4"

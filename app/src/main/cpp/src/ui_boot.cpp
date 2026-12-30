@@ -83,14 +83,14 @@ void RenderBootSplash(AppState& state) {
 
     // What's inside the single Kali NetHunter zx.tar.gz bundle
     if (theme::BeginCard("##boot_allinone", 214.0f * s, activePkg == nullptr, s)) {
-        ImGui::TextColored(p.accent, "KALI LINUX NETHUNTER (zx.tar.gz)");
+        ImGui::TextColored(p.accent, "KALI NETHUNTER v3.1 (zx.tar.gz)");
         ImGui::Separator();
         ImGui::Dummy(ImVec2(0, 4.0f * s));
-        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Kali Rolling Dark XFCE4 + HD DPI");
-        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Firefox ESR (Fixed Internet + Dark Mode)");
-        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Live Audio (PulseAudio + Android Speaker)");
-        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Wine 11.23 + Box64 + DXVK (.EXE Support)");
-        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("nmap, Python 3, Git, SQLite, SSH, 7z/Zip");
+        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Kali Dark XFCE4 + Icons + Wallpaper (Fixed!)");
+        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Fast Boot + Zero Zombie Xvnc + Live Audio");
+        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Firefox ESR (Fixed Net + Dark Mode)");
+        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("Winlator Stack: Wine 11.23 + Box64 + DXVK");
+        ImGui::TextColored(p.emerald, "[OK]"); ImGui::SameLine(); ImGui::Text("RE/Kali: radare2, gdb, binwalk, nmap, tshark");
         ImGui::Dummy(ImVec2(0, 4.0f * s));
         if (localReady) {
             ImGui::TextColored(p.emerald, "AUTO-DETECTED: %s", bundle->errorMsg.c_str());
