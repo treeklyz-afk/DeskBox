@@ -372,7 +372,7 @@ class PackageManager(
 
     private fun getBundledAssetName(id: String): String? {
         val candidate = when (id) {
-            "zx-kali-nethunter" -> "zx-lite.tar.gz"
+            "zx-kali-nethunter" -> "zx_lite.bin"
             "wine-box64-exe" -> "wine.tar.xz"
             else -> return null
         }
@@ -392,7 +392,7 @@ class PackageManager(
         val id = "zx-kali-nethunter"
         if (isInstalled(id) || activeJobs.containsKey(id)) return
         if (hasBundledAsset(id)) {
-            onLog("[Bundled] Found zx-lite.tar.gz inside APK — extracting straight to storage (0 MB data)!")
+            onLog("[Bundled] Found zx_lite.bin inside APK — extracting straight to storage (0 MB data)!")
             startDownload(id)
         }
     }

@@ -54,9 +54,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p app/src/main/assets
-          rm -f app/src/main/assets/zx-lite.tar.gz app/src/main/assets/wine.tar.xz
+          rm -f app/src/main/assets/zx-lite.tar.gz app/src/main/assets/zx_lite.bin app/src/main/assets/wine.tar.xz
           if gh release download kali-lite-v1 --pattern "zx-lite.tar.gz" --dir app/src/main/assets --clobber; then
-            echo "Bundled slim offline Kali Lite directly into APK:"
+            mv app/src/main/assets/zx-lite.tar.gz app/src/main/assets/zx_lite.bin
+            echo "Bundled slim offline Kali Lite directly into APK (renamed to .bin to stop aapt2 gunzip):"
             ls -lh app/src/main/assets/
           else
             echo "No kali-lite-v1 release found; failing cleanly." >&2

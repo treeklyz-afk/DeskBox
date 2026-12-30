@@ -12,8 +12,8 @@ android {
         applicationId = "com.deskbox.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 14
-        versionName = "4.0.0"
+        versionCode = 15
+        versionName = "4.0.1"
 
         ndk {
             // Box64 / Wine / Linux ARM64 desktop focus
@@ -32,8 +32,8 @@ android {
     }
 
     androidResources {
-        // Store bundled zx-lite.tar.gz / wine.tar.xz uncompressed for instant streaming extraction
-        noCompress += listOf("gz", "xz", "tar", "obb")
+        // Use .bin (not .gz) so aapt2 stores the 451 MB gzip archive verbatim without gunzipping!
+        noCompress += listOf("bin", "obb", "xz", "tar")
     }
 
     buildTypes {

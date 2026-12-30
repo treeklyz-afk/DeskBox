@@ -1,9 +1,9 @@
-# ZX Desktop OS (DeskBox) — Lite Integrated Edition (`v4.0.0`)
+# ZX Desktop OS (DeskBox) — Lite Integrated Edition (`v4.0.1`)
 
-**ZX Desktop OS v4.0.0** (`com.deskbox.app`, powered by **ZX Studio**) is an Android (`arm64-v8a`, no root) desktop computer environment built with **Native C++17 + Dear ImGui v1.91.5 (OpenGL ES 3.0)**, powered by **pure-NDK 16 KB aligned Box64 v0.4.4 (ARM64 Dynarec)** and **pure-NDK `termux/proot` (static `libtalloc.a`, zero `patchelf`)**, with **slim Kali Linux NetHunter Lite Dark (XFCE4)** and **on-demand Wine 11.23** bundled directly inside ONE standalone APK for **instant offline setup and tiny phone storage (~1.1–1.5 GB total!)**.
+**ZX Desktop OS v4.0.1** (`com.deskbox.app`, powered by **ZX Studio**) is an Android (`arm64-v8a`, no root) desktop computer environment built with **Native C++17 + Dear ImGui v1.91.5 (OpenGL ES 3.0)**, powered by **pure-NDK 16 KB aligned Box64 v0.4.4 (ARM64 Dynarec)** and **pure-NDK `termux/proot` (static `libtalloc.a`, zero `patchelf`)**, with **slim Kali Linux NetHunter Lite Dark (XFCE4)** and **on-demand Wine 11.23** bundled directly inside ONE standalone APK for **instant offline setup and tiny phone storage (~1.1–1.5 GB total!)**.
 
 ## Releases & Verified Downloads (Clean Set)
-- **Standalone Bundled APK (`v4.0.0` — 0 MB Extra Download!):** https://github.com/treeklyz-afk/DeskBox/releases/tag/v4.0.0
+- **Standalone Bundled APK (`v4.0.1` — ~462 MB, 0 MB Extra Download!):** https://github.com/treeklyz-afk/DeskBox/releases/tag/v4.0.1
 - **Slim Asset Packs (`kali-lite-v1` — baked inside APK):** https://github.com/treeklyz-afk/DeskBox/releases/tag/kali-lite-v1
 - **Core Native Runtime (`core-runtime-v2` — baked inside APK):** https://github.com/treeklyz-afk/DeskBox/releases/tag/core-runtime-v2
 
