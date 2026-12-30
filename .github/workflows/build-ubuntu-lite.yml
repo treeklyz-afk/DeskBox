@@ -68,6 +68,7 @@ jobs:
             rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* \
               /usr/share/doc/* /usr/share/man/* /usr/share/info/* \
               /usr/share/lintian/* /usr/share/backgrounds/xfce/* 2>/dev/null || true
+            mkdir -p /usr/share/man/man1 /usr/share/man/man8
             find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name "en*" -exec rm -rf {} + 2>/dev/null || true
 
             # Refresh pixbuf/SVG/MIME/icon caches
@@ -444,6 +445,7 @@ jobs:
           docker run --name ubuntu-apps-build --platform linux/arm64 zx-ubuntu-base:latest bash -c '
             set -euo pipefail
             export DEBIAN_FRONTEND=noninteractive
+            mkdir -p /usr/share/man/man1 /usr/share/man/man8
             apt-get update
 
             # Real Browser (try xtradeb Chromium first, fallback cleanly to Mozilla Firefox DEB)
